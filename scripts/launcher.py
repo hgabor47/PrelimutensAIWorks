@@ -64,7 +64,22 @@ def _wait_for_llama_health(port: int, timeout_s: int = 120) -> bool:
     return False
 
 
+def _is_url_alive(url: str, timeout_s: float = 0.8) -> bool:
+    try:
+        r = httpx.get(url, timeout=timeout_s)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
 def main() -> None:
+    app_url = "http://127.0.0.1:8765"
+    if _is_url_alive(f"{app_url}/api/status"):
+        print(f"[Launcher] PrelimutensAIWorks is already running on {app_url} — opening browser...")
+        if os.environ.get("QWEN_IDE_NO_BROWSER", "").strip().lower() not in ("1", "true", "yes"):
+            webbrowser.open(app_url)
+        sys.exit(0)
+
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     project_root = Path(__file__).resolve().parents[1]
@@ -94,28 +109,31 @@ def main() -> None:
         signal.signal(signal.SIGTERM, _handle_sig)
 
     if cfg.managed_llama:
-        if not cfg.llama_server_bin or not Path(cfg.llama_server_bin).exists():
-            print(f"[Launcher] ERROR: llama-server binary not found: {cfg.llama_server_bin}")
-            print("           Run install.ps1 (Windows) or install.sh (Linux) first.")
-            sys.exit(1)
-        if not cfg.gguf_model_path or not Path(cfg.gguf_model_path).exists():
-            print(f"[Launcher] ERROR: GGUF model not found: {cfg.gguf_model_path}")
-            print("           Run install.ps1 (Windows) or install.sh (Linux) first.")
-            sys.exit(1)
+        if _is_url_alive(f"http://127.0.0.1:{cfg.llama_port}/health"):
+            print(f"[Launcher] Managed llama-server already running on port {cfg.llama_port} — reusing it.")
+        else:
+            if not cfg.llama_server_bin or not Path(cfg.llama_server_bin).exists():
+                print(f"[Launcher] ERROR: llama-server binary not found: {cfg.llama_server_bin}")
+                print("           Run install.ps1 (Windows) or install.sh (Linux) first.")
+                sys.exit(1)
+            if not cfg.gguf_model_path or not Path(cfg.gguf_model_path).exists():
+                print(f"[Launcher] ERROR: GGUF model not found: {cfg.gguf_model_path}")
+                print("           Run install.ps1 (Windows) or install.sh (Linux) first.")
+                sys.exit(1)
 
-        cmd = build_llama_command(cfg)
-        print(f"[Launcher] Starting managed llama-server on port {cfg.llama_port}...")
-        print(f"           Model : {Path(cfg.gguf_model_path).name}")
-        if cfg.mmproj_model_path:
-            print(f"           Vision: {Path(cfg.mmproj_model_path).name}")
-        llama_proc = subprocess.Popen(cmd)
+            cmd = build_llama_command(cfg)
+            print(f"[Launcher] Starting managed llama-server on port {cfg.llama_port}...")
+            print(f"           Model : {Path(cfg.gguf_model_path).name}")
+            if cfg.mmproj_model_path:
+                print(f"           Vision: {Path(cfg.mmproj_model_path).name}")
+            llama_proc = subprocess.Popen(cmd)
 
-        print("[Launcher] Waiting for llama-server to load model into VRAM...")
-        if not _wait_for_llama_health(cfg.llama_port, timeout_s=180):
-            print("[Launcher] ERROR: llama-server did not become healthy within 180s.")
-            _cleanup()
-            sys.exit(1)
-        print("[Launcher] llama-server is READY!")
+            print("[Launcher] Waiting for llama-server to load model into VRAM...")
+            if not _wait_for_llama_health(cfg.llama_port, timeout_s=180):
+                print("[Launcher] ERROR: llama-server did not become healthy within 180s.")
+                _cleanup()
+                sys.exit(1)
+            print("[Launcher] llama-server is READY!")
 
     print("[Launcher] Starting PrelimutensAIWorks on http://127.0.0.1:8765 ...")
     if os.environ.get("QWEN_IDE_NO_BROWSER", "").strip().lower() not in ("1", "true", "yes"):
