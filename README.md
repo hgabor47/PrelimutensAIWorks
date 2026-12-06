@@ -1,35 +1,152 @@
-# PrelimutensAIWorks — Local Agentic IDE & Multimodal Document Engine
+# PrelimutensAIWorks
 
-100% lokális, ingyenes, nyílt forráskódú vezérlőmotor és Monaco Diff IDE, kifejezetten **Qwen 4 35B-A3B (`UD-IQ4_XS` MoE, ~90 tok/s) és Qwen 3.8 27B (`UD-IQ4_XS`)** modellekre hangolva (20k kontextus, RTX 3090 24 GB VRAM).
+> **🇬🇧 English** | **[🇭🇺 Magyar (Hungarian)](README.hu.md)**
 
-## Fő architektúra-elemek (0 MB VRAM-veszteség a 3090-en!)
-1. **Prefix-Cache megőrző állapotgép + Adaptív Túlgondolkodás-védelem (`orchestrator.py` + `llm_client.py`):** A statikus projekt-térkép és állapotmemória (`ARCHITECTURE_STATE.md`) mindig a `system` prompt elején marad változatlanul (`llama.cpp` KV-cache találat). Ha egy reasoning modell (pl. Qwen 4) elégeti a `max_tokens` keretet belső gondolkodásra (`finish_reason == "length"`), az IDE automatikusan **közvetlen No-Think módra** (`reasoning_effort: "none"` + `chat_template_kwargs: {"enable_thinking": false}`) vált, átadva az előző gondolatmenet végét — így végtelen önjavító hurkok nélkül, azonnal kiírja a kódot.
-2. **Tree-sitter AST + PageRank Repo Map (`ast_parser.py`, `repo_map.py`):** 100+ nyelv függvény/osztály szintű darabolása, ~2 000 tokenes globális architektúra-csontváz és hívói hatásvizsgálat (Impact Analysis).
-3. **Hibrid Kereső + CPU/ONNX Reranker (`hybrid_store.py`):** `USearch` (C++ SIMD HNSW) + `SQLite FTS5` (BM25) + RRF fúzió + `FastEmbed` CPU/ONNX embedding (`paraphrase-multilingual-MiniLM-L12-v2` / `intfloat/multilingual-e5-large`) és cross-encoder reranker.
-4. **3-szintű Fuzzy `SEARCH/REPLACE` Patcher + Polyglot Build/Test Gate & Playwright Vision QA (`patcher.py`, `validator.py`, `web_smoke_test.py`):** Behúzás-toleráns és `rapidfuzz` patch-illesztés, Tree-sitter AST + `Ruff` + cross-file DOM-ID és ES-modul export-szerződés ellenőrzés, automatikus projekt-tesztfuttatás (`.NET`, `Node`, `TS`, `Rust`, `Go`, `Python`) és headless böngészős + VLM képernyő-ellenőrzés.
-5. **Egységes Dokumentum Motor (`doc_parser.py`, `table_engine.py`, `web_ingest.py`):** `PyMuPDF4LLM` PDF/Markdown hierarchikus fejezetfa, `DuckDB` SQL táblázatmotor, nyilvános Web-URL auto-ingest (`_web_cache/`) és iteratív Map-Reduce feldolgozás.
+**100% free, open-source, fully local Agentic Coding IDE & Multimodal Document Engine** — purpose-built and tuned specifically for **Qwen 4 35B-A3B** and **Qwen 3.8 27B** running on consumer GPUs (such as an **NVIDIA RTX 3090 24 GB VRAM** with a 20k context window).
 
-## Gyors telepítés és indítás (Windows & Linux)
+Every auxiliary component — **embeddings, cross-encoder reranker, RapidOCR, Tree-sitter AST, DuckDB SQL, and headless Playwright browser testing** — runs on **CPU / ONNX (0 MB extra VRAM)** so your GPU stays 100% dedicated to the LLM.
 
-### 1. Telepítés (LM Studio-val VAGY teljesen önállóan, LM Studio nélkül!)
-* **Windows (PowerShell):** `.\install.ps1`
-* **Linux (Bash):** `chmod +x install.sh start.sh && ./install.sh`
+---
 
-A telepítő-varázsló automatikusan felismeri a hardvert (NVIDIA CUDA / Vulkan / CPU, VRAM, szabad tárhely), és megkérdezi:
-1. **Önálló (`managed`) `llama.cpp` mód:** Letölti a hardveredhez pontosan illő `llama-server`-t (+ CUDA runtime DLL-eket) a `bin/llama/` mappába, és választást kínál két fix, tesztelt modell-preset között (folytatható `hf_xet` letöltéssel):
-   - **`[1]` Qwen 4 35B-A3B (`UD-IQ4_XS` 2-részes split GGUF + `mmproj-BF16`)** — ~90 tok/s MoE, Engram automatikus RAM/SSD offloaddal (`models/qwen4-35b/`)
-   - **`[2]` Qwen 3.8 27B (`UD-IQ4_XS` + `mmproj-BF16`)** — kompakt 27B dense (~17 GB, `models/qwen3.8-27b/`)
-   - **`[3]` Saját meglévő helyi GGUF** megadása.
-2. **Meglévő LM Studio / Külső szerver mód:** Beköti a futó szerveredet (`http://localhost:1234/v1`), letöltés nélkül.
-3. **Tárolási profil:** `1. Minden helyben (SQLite + USearch)` | `2. SQLite + Qdrant` | `3. PostgreSQL + Qdrant`.
+## 🎯 Target Models & Exact GGUF Quantizations
 
-### 2. Indítás
-* **Windows:** `.\start.ps1`
-* **Linux:** `./start.sh`
+PrelimutensAIWorks is engineered around the strengths and constraints of two specific local Qwen models (both available as 1-click presets in the installer):
 
-*(Ha `managed` mód aktív, automatikusan elindítja a `llama-server`-t is a `8080`-as porton, megvárja a VRAM betöltést, majd elindítja a PrelimutensAIWorks felületet a **http://127.0.0.1:8765** címen — `Ctrl+C`-re mindkettőt tisztán leállítja.)*
+| Preset | Model | Hugging Face Repo | Exact GGUF Files | VRAM / Notes |
+|---|---|---|---|---|
+| **`qwen4_35b`** *(Recommended)* | **Qwen 4 35B-A3B** (MoE, ~90 tok/s on RTX 3090) | `unsloth/Qwen4-35B-A3B-GGUF` | `UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`<br>`UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf`<br>`mmproj-BF16.gguf` | ~33 GB download. Requires **`-ot per_layer_token_embd=CPU`** to offload the ~11.5 GB Engram table to system RAM while keeping active MoE layers + `Q8_0` KV cache in 24 GB VRAM. |
+| **`qwen38_27b`** | **Qwen 3.8 27B** (Dense) | `unsloth/Qwen3.8-27B-GGUF` | `Qwen3.8-27B-UD-IQ4_XS.gguf`<br>`mmproj-BF16.gguf` | ~17 GB download. Fits comfortably in 24 GB VRAM with `Q8_0` KV cache and Vision (`mmproj`). |
 
-## Tesztek futtatása
+> **Tip:** You can run these models either via the **built-in managed `llama.cpp` (`llama-server`)** (downloaded automatically by the installer, with `-ot per_layer_token_embd=CPU` added automatically for Qwen 4) **or** via **LM Studio** / any OpenAI-compatible local server.
+
+---
+
+## ✨ Key Features
+
+### 💻 Agentic Code IDE Mode
+* **3-Branch Intent Router (`discuss` | `plan` | `edit`):**
+  * **`discuss`** — Pure brainstorming grounded in your codebase, `_web_cache/`, and `_memo_cache/` (zero file edits; key decisions are auto-saved to `_memo_cache/<topic>.md`).
+  * **`plan`** — Breaks larger projects into 2–6 small, testable milestones saved in `_plans/<slug>_plan.md`, with optional **Auto-Run Milestones** and **Smart Plan Resume** (just type *"continue"* / *"folytasd"*).
+  * **`edit`** — Contract-First Planner (JSON Schema) → Skeptical Architect Critic → File-by-File Executor → Deterministic Gatekeeper → Automated Build/Test Gate → Developer Handover.
+* **Adaptive Anti-Overthinking (No-Think Fallback):** Reasoning models like Qwen 4 can occasionally exhaust `max_tokens` inside `<think>` blocks. When `finish_reason == "length"` occurs, PrelimutensAIWorks automatically switches to direct **No-Think mode** (`reasoning_effort: "none"` + `chat_template_kwargs: {"enable_thinking": false}` — compatible with both LM Studio and `llama-server`), passes the tail of the prior reasoning conclusion, and emits clean code immediately without infinite self-heal loops.
+* **Prefix-Cache Preserving State Machine:** The static PageRank Repo Map and `ARCHITECTURE_STATE.md` stay byte-identical at the start of the `system` prompt across phases for maximum KV-cache reuse.
+* **3-Tier Fuzzy `SEARCH/REPLACE` Patcher + Deterministic Gatekeeper:** Indentation-tolerant and `rapidfuzz` matching, followed by instant Tree-sitter AST, `Ruff`, cross-file HTML/JS DOM-ID, and ES module import/export contract verification.
+* **Polyglot Build/Test Gate + Playwright & Vision QA (Phase 4.5):** Auto-detects and runs `.NET`, `Node.js` (`node --test`), `TypeScript`, `PHP`, `Rust`, `Go`, and `Python` (`pytest`) tests, plus a headless Chromium (SwiftShader, 0 MB VRAM) + Qwen Vision screenshot smoke-test with automatic Runtime Self-Heal.
+* **Developer Handover (Phase 6):** Streams a concise 4-section startup, summary, caveats, and next-steps guide at the end of every build.
+
+### 📚 Multimodal Document Engine Mode
+* **Zero-Conversion Instant Viewer:** Indexes `PDF`, `DOCX`, `XLSX`, `CSV`, `Markdown`, and images (`PyMuPDF4LLM` + CPU `RapidOCR` + optional Qwen Vision `mmproj`) and opens them in ~2 ms directly from the database.
+* **Hybrid Search + CPU Reranker:** `USearch` (C++ SIMD HNSW) + `SQLite FTS5` (BM25) + RRF fusion + `FastEmbed` CPU/ONNX embeddings (`paraphrase-multilingual-MiniLM-L12-v2` or `intfloat/multilingual-e5-large`) and cross-encoder reranking.
+* **DuckDB SQL Analytics:** Queries `.xlsx` / `.csv` sheets directly with read-only SQL (`SUM`, `GROUP BY`, aggregations) and automatic SQL self-healing.
+* **Public Web-URL Auto-Ingest:** Paste any public URL into the prompt (or use the URL button) to safely fetch, convert to Markdown (`_web_cache/`), and index it on the fly.
+* **Map-Reduce Summarization & Strict Semantic QA Cache (`>= 0.96`):** Handles single large documents or entire archives without overflowing the 20k context window.
+
+### 🗄️ 3 Switchable Storage Profiles & OpenAI `/v1` API
+* **Storage Profiles** (switchable in `.env` or the web **⚙ Settings** modal):
+  1. **All Local (`SQLite + USearch`)** — Default, zero external servers, portable `.qwen_ide_index/`.
+  2. **`SQLite + Qdrant`** — Local metadata/FTS5 + Qdrant INT8 vectors (for 50k–1M+ chunks).
+  3. **`PostgreSQL + Qdrant`** — Centralized server profile with native dual GIN Full-Text Search (`hungarian` + `simple`).
+* **OpenAI-Compatible `/v1` API:** Expose PrelimutensAIWorks to external clients via `GET /v1/models` and `POST /v1/chat/completions` (`prelimutens-doc`, `prelimutens-architect`, `prelimutens-code`, `prelimutens-auto`).
+* **Bilingual Cockpit UI (`EN | HU`):** Monaco Side-by-Side Diff, collapsed-by-default file viewer, `⏹ Stop` generation button, per-file delete, and persistent per-workspace chat history.
+
+---
+
+## 🚀 Installation
+
+### Prerequisites
+* **OS:** Windows 10/11 or Linux
+* **Python / Package Manager:** [`uv`](https://docs.astral.sh/uv/) (recommended; auto-manages Python 3.11+ and dependencies)
+* **Hardware:** NVIDIA GPU with 24 GB VRAM recommended (e.g. RTX 3090 / 4090) + 32 GB+ system RAM (for Qwen 4 Engram CPU offload)
+
+### Step 1 — Clone the repository
+```bash
+git clone https://github.com/hgabor47/PrelimutensAIWorks.git
+cd PrelimutensAIWorks
+```
+
+### Step 2 — Run the interactive 4-step installer
+* **Windows (PowerShell):**
+  ```powershell
+  .\install.ps1
+  ```
+* **Linux (Bash):**
+  ```bash
+  chmod +x install.sh start.sh preinstall.sh
+  ./install.sh
+  ```
+
+The wizard detects your OS, GPU (`nvidia-smi` / Vulkan / CPU), VRAM, and free disk space, then guides you through:
+1. **LLM Backend:**
+   * `1)` **Managed `llama.cpp`** — Automatically downloads the matching `llama-server` binary (+ CUDA DLLs) into `bin/llama/`.
+   * `2)` **Existing local `llama-server`** binary path.
+   * `3)` **LM Studio** or any external OpenAI-compatible server (`http://localhost:1234/v1`).
+2. **Model Preset** *(in managed `llama-server` mode)*:
+   * `1)` **Qwen 4 35B-A3B (`UD-IQ4_XS` 2-part GGUF + `mmproj-BF16`)** → `models/qwen4-35b/`
+   * `2)` **Qwen 3.8 27B (`UD-IQ4_XS` + `mmproj-BF16`)** → `models/qwen3.8-27b/`
+   * `3)` Your own local `.gguf` file path.
+3. **Storage Profile:** `SQLite + USearch` | `SQLite + Qdrant` | `PostgreSQL + Qdrant`.
+4. **Embedding Model:** Fast multilingual MiniLM (384 dim), high-accuracy `intfloat/multilingual-e5-large` (1024 dim), or external `/v1/embeddings` API.
+
+### Optional — Offline Model Pre-downloader
 ```powershell
+# CPU ONNX models only (FastEmbed, Reranker, RapidOCR)
+.\preinstall.bat --cpu-only
+
+# CPU models + Qwen 4 35B-A3B UD-IQ4_XS
+.\preinstall.bat --all --model-preset qwen4_35b
+
+# CPU models + Qwen 3.8 27B UD-IQ4_XS
+.\preinstall.bat --all --model-preset qwen38_27b
+```
+*(On Linux, use `./preinstall.sh` with the same flags.)*
+
+---
+
+## ▶️ Running PrelimutensAIWorks
+
+* **Windows (PowerShell):**
+  ```powershell
+  .\start.ps1
+  ```
+* **Linux (Bash):**
+  ```bash
+  ./start.sh
+  ```
+
+Open **http://127.0.0.1:8765** in your browser.
+*(In managed mode, `start.ps1` / `start.sh` automatically launches `llama-server` on port `8080`, waits for VRAM loading, and cleanly shuts down both processes on `Ctrl+C`.)*
+
+### Recommended LM Studio Settings (Qwen 4 35B-A3B on RTX 3090 24 GB)
+If you prefer running the model in **LM Studio** instead of managed `llama-server`:
+* **Model:** `Qwen4-35B-A3B-UD-IQ4_XS` (+ `mmproj-BF16` for Vision)
+* **Context Length:** `20480`
+* **GPU Offload:** Max layers
+* **KV Cache Quantization:** `Q8_0` (K & V) + Flash Attention **ON**
+* **Offload / Extra Args:** Offload `per_layer_token_embd` (Engram) to CPU/RAM (`-ot per_layer_token_embd=CPU`)
+* **Server URL in PrelimutensAIWorks Settings:** `http://localhost:1234/v1`
+
+---
+
+## 🧭 Recommended Usage Workflow
+
+1. **Select your Workspace** in the top bar (or `⚙ Settings`) — PrelimutensAIWorks indexes your code and documents automatically in the background.
+2. **Start with `Code IDE` mode:**
+   * **Ask / Brainstorm** first (*"Let's design..."*) → routes to `discuss` and saves decisions to `_memo_cache/`.
+   * **Plan bigger features** (*"Plan a..."*) → routes to `plan` and creates `_plans/*_plan.md`. With **Auto-Run Milestones** enabled in Settings, it executes M1..Mn end-to-end automatically.
+   * **Direct edits & bug fixes** → routes to `edit`, applies diffs (if **Auto-Apply** is ON), runs tests & Playwright smoke-test, and finishes with a Handover guide.
+3. **Switch to `Document Engine` mode** to search, summarize, count, or run DuckDB SQL queries across PDFs, Word docs, Excel sheets, and ingested web pages.
+4. **Control long runs:** Use **`⏹ Stop`** anytime to cancel an active generation, **`Clear Chat`** to reset the thread, or the hover **`✕`** icon on any file to delete it from disk and the index.
+
+---
+
+## 🧪 Running Tests
+
+```bash
 uv run pytest
 ```
+
+---
+
+## 📄 License
+
+Open-source software. See repository settings for license details.
