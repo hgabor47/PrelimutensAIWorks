@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from pathlib import Path
+import platform
 from typing import Any, AsyncIterator
 
 from pydantic import BaseModel, Field
@@ -256,11 +257,18 @@ class OpusOrchestrator:
             world_map = self.store.get_repo_map_text(focus_files=focus_files)
 
         state_text = self.state.read()
+        ws_abs = str(self.settings.workspace_dir.resolve())
+        os_name = platform.system()
         return (
             "You are a precision software architect and senior engineer operating inside a "
             "strictly structured local IDE pipeline. Follow the exact output format requested "
             "in the user message. Never fabricate file paths, symbols, or facts not grounded "
             "in the provided map or context.\n\n"
+            "## Local Environment\n"
+            f"- OS: {os_name}\n"
+            f"- Workspace Root (absolute path): `{ws_abs}`\n"
+            f"- All relative project/document paths are inside `{ws_abs}`. "
+            f"When giving shell commands or file locations, use the exact path above and commands appropriate for {os_name}.\n\n"
             f"{world_map}\n\n"
             f"{state_text}"
         )
@@ -353,6 +361,8 @@ class OpusOrchestrator:
             )
         )
         handover_user = (
+            f"OS: {platform.system()}\n"
+            f"Workspace Root (absolute path): {self.settings.workspace_dir.resolve()}\n"
             f"User request: {task}\n"
             f"Build summary: {summary}\n"
             f"Touched files: {', '.join(touched_files) or '(none)'}\n"
