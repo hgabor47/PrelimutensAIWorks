@@ -65,6 +65,10 @@ def _wait_for_llama_health(port: int, timeout_s: int = 120) -> bool:
 
 
 def main() -> None:
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    project_root = Path(__file__).resolve().parents[1]
+    os.environ.setdefault("FASTEMBED_CACHE_PATH", str(project_root / "models" / "fastembed_cache"))
     cfg = Settings()
     llama_proc: subprocess.Popen[bytes] | None = None
 

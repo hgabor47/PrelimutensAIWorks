@@ -45,6 +45,10 @@ hungarian.DesktopIcon=&Asztali parancsikon létrehozása
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+Name: "{app}\work"
+Name: "{app}\models\fastembed_cache"
+
 [Files]
 ; Core project files
 Source: "..\pyproject.toml"; DestDir: "{app}"; Flags: ignoreversion

@@ -489,11 +489,19 @@ def run_wizard(args: argparse.Namespace) -> None:
             cfg.embed_api_key if args.non_interactive else _ask("Embedding API Key (optional, Enter to skip)", cfg.embed_api_key)
         )
 
+    default_ws = (PROJECT_ROOT / "work").resolve()
+    if cfg.workspace_dir.resolve() != PROJECT_ROOT.resolve():
+        default_ws = cfg.workspace_dir.resolve()
+
     if args.workspace:
         cfg.workspace_dir = Path(args.workspace).resolve()
     elif not args.non_interactive:
-        ws = _ask("\nDefault Workspace Directory", str(cfg.workspace_dir))
+        ws = _ask("\nDefault Workspace Directory", str(default_ws))
         cfg.workspace_dir = Path(ws).resolve()
+    else:
+        cfg.workspace_dir = default_ws
+    if not args.dry_run:
+        cfg.workspace_dir.mkdir(parents=True, exist_ok=True)
 
     if args.dry_run:
         print("\n[DRY-RUN] Would save configuration:")

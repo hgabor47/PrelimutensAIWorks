@@ -221,7 +221,10 @@ class SetupWizardApp(tk.Tk):
         self.var_qdrant_url = tk.StringVar(value=self.cfg.qdrant_url)
         self.var_pg_dsn = tk.StringVar(value=self.cfg.postgres_dsn or "postgresql://postgres:postgres@localhost:5432/postgres")
         self.var_embed = tk.StringVar(value="minilm")
-        self.var_workspace = tk.StringVar(value=str(self.cfg.workspace_dir))
+        default_ws = (PROJECT_ROOT / "work").resolve()
+        if self.cfg.workspace_dir.resolve() != PROJECT_ROOT.resolve():
+            default_ws = self.cfg.workspace_dir.resolve()
+        self.var_workspace = tk.StringVar(value=str(default_ws))
         self.var_skip_dl = tk.BooleanVar(value=False)
 
         self._setup_style()
@@ -598,7 +601,7 @@ class SetupWizardApp(tk.Tk):
                 if self.var_embed.get() == "e5"
                 else "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
             )
-            ws_dir = Path(self.var_workspace.get().strip() or str(PROJECT_ROOT)).expanduser().resolve()
+            ws_dir = Path(self.var_workspace.get().strip() or str((PROJECT_ROOT / "work").resolve())).expanduser().resolve()
             ws_dir.mkdir(parents=True, exist_ok=True)
             cfg.workspace_dir = ws_dir
 

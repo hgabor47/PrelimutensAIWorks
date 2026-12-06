@@ -58,6 +58,7 @@ _web_cache/
 # Local test workspaces & private docs
 code/
 code2/
+work/
 doc/
 _memo_cache/
 **/_memo_cache/

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -192,18 +193,41 @@ class HybridStore:
                 """
             )
 
+    @staticmethod
+    def _fastembed_cache_dir() -> str:
+        """Use a persistent, symlink-free cache directory (avoids Windows Temp WinError 448)."""
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        env_dir = os.environ.get("FASTEMBED_CACHE_PATH", "").strip()
+        cache_dir = Path(env_dir) if env_dir else (Path(__file__).resolve().parents[2] / "models" / "fastembed_cache")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        return str(cache_dir)
+
     def _get_embedder(self) -> Any:
         if self._embedder is None:
             from fastembed import TextEmbedding
 
-            self._embedder = TextEmbedding(model_name=self.settings.embed_model)
+            cache_dir = self._fastembed_cache_dir()
+            try:
+                self._embedder = TextEmbedding(model_name=self.settings.embed_model, cache_dir=cache_dir)
+            except OSError:
+                # Recover from corrupted/untrusted symlink cache (e.g. WinError 448)
+                shutil.rmtree(cache_dir, ignore_errors=True)
+                Path(cache_dir).mkdir(parents=True, exist_ok=True)
+                self._embedder = TextEmbedding(model_name=self.settings.embed_model, cache_dir=cache_dir)
         return self._embedder
 
     def _get_reranker(self) -> Any:
         if self._reranker is None and self.settings.use_reranker:
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-            self._reranker = TextCrossEncoder(model_name=self.settings.rerank_model)
+            cache_dir = self._fastembed_cache_dir()
+            try:
+                self._reranker = TextCrossEncoder(model_name=self.settings.rerank_model, cache_dir=cache_dir)
+            except OSError:
+                shutil.rmtree(cache_dir, ignore_errors=True)
+                Path(cache_dir).mkdir(parents=True, exist_ok=True)
+                self._reranker = TextCrossEncoder(model_name=self.settings.rerank_model, cache_dir=cache_dir)
         return self._reranker
 
     def _embed_texts(self, texts: list[str], is_query: bool = False) -> np.ndarray:
