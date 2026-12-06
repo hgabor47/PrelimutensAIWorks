@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import atexit
+import os
 from pathlib import Path
 import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
+import webbrowser
 
 import httpx
 
@@ -111,6 +114,10 @@ def main() -> None:
         print("[Launcher] llama-server is READY!")
 
     print("[Launcher] Starting PrelimutensAIWorks on http://127.0.0.1:8765 ...")
+    if os.environ.get("QWEN_IDE_NO_BROWSER", "").strip().lower() not in ("1", "true", "yes"):
+        timer = threading.Timer(2.0, webbrowser.open, args=("http://127.0.0.1:8765",))
+        timer.daemon = True
+        timer.start()
     import uvicorn
 
     uvicorn.run("qwen_ide.server:app", host="127.0.0.1", port=8765, reload=False)

@@ -215,7 +215,7 @@ class SetupWizardApp(tk.Tk):
 
         self.var_model_choice = tk.StringVar(value="qwen4_35b")
         self.var_local_gguf = tk.StringVar(value=self.cfg.gguf_model_path or "")
-        self.var_local_mmproj = tk.StringVar(value=self.cfg.mmproj_path or "")
+        self.var_local_mmproj = tk.StringVar(value=self.cfg.mmproj_model_path or "")
 
         self.var_storage = tk.StringVar(value="local")
         self.var_qdrant_url = tk.StringVar(value=self.cfg.qdrant_url)
@@ -569,7 +569,7 @@ class SetupWizardApp(tk.Tk):
                 cfg.managed_llama = True
                 cfg.llama_server_bin = str(llama_bin)
                 cfg.gguf_model_path = str(gguf_path)
-                cfg.mmproj_path = str(mmproj_path) if str(mmproj_path).strip() else ""
+                cfg.mmproj_model_path = str(mmproj_path) if str(mmproj_path).strip() else ""
                 cfg.llm_base_url = f"http://127.0.0.1:{cfg.llama_port}/v1"
                 cfg.llm_api_key = "local"
             else:
