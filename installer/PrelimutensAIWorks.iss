@@ -27,6 +27,8 @@ SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=yes
 InfoBeforeFile=INFO_BEFORE.txt
+SetupIconFile=..\assets\prelimutens.ico
+UninstallDisplayIcon={app}\assets\prelimutens.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -62,16 +64,17 @@ Source: "..\install.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\start.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\preinstall.bat"; DestDir: "{app}"; Flags: ignoreversion
 
-; Application source code, web UI, and scripts (excluding caches)
+; Application icon, source code, web UI, and scripts (excluding caches)
+Source: "..\assets\prelimutens.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\src\*"; DestDir: "{app}\src"; Excludes: "__pycache__,*.pyc,*.pyo"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\scripts\*"; DestDir: "{app}\scripts"; Excludes: "__pycache__,*.pyc,*.pyo"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\start.bat"; WorkingDir: "{app}"
-Name: "{group}\{cm:SetupShortcut}"; Filename: "{app}\install.bat"; Parameters: "--lang {code:GetLangCode}"; WorkingDir: "{app}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\prelimutens.ico"
+Name: "{group}\{cm:SetupShortcut}"; Filename: "{app}\install.bat"; Parameters: "--lang {code:GetLangCode}"; WorkingDir: "{app}"; IconFilename: "{app}\assets\prelimutens.ico"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\prelimutens.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\install.bat"; Parameters: "--lang {code:GetLangCode}"; WorkingDir: "{app}"; Description: "{cm:RunWizard}"; Flags: postinstall skipifsilent nowait

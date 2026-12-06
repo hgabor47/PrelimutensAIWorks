@@ -228,6 +228,12 @@ class SetupWizardApp(tk.Tk):
         self.var_skip_dl = tk.BooleanVar(value=False)
 
         self._setup_style()
+        ico_path = PROJECT_ROOT / "assets" / "prelimutens.ico"
+        if ico_path.exists():
+            try:
+                self.iconbitmap(default=str(ico_path))
+            except Exception:
+                pass
         self.geometry("760x560")
         self.minsize(720, 520)
         self._build_chrome()

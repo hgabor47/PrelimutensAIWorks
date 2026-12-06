@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from watchfiles import DefaultFilter, awatch
 
@@ -227,6 +227,22 @@ async def serve_ui() -> str:
     if not WEB_INDEX_PATH.exists():
         return "<h1>web/index.html not found</h1>"
     return WEB_INDEX_PATH.read_text(encoding="utf-8")
+
+
+@app.get("/favicon.ico")
+async def serve_favicon() -> FileResponse:
+    ico = WEB_DIR / "favicon.ico"
+    if not ico.exists():
+        raise HTTPException(status_code=404, detail="favicon.ico not found")
+    return FileResponse(ico, media_type="image/x-icon")
+
+
+@app.get("/icon.png")
+async def serve_app_icon() -> FileResponse:
+    icon = WEB_DIR / "icon.png"
+    if not icon.exists():
+        raise HTTPException(status_code=404, detail="icon.png not found")
+    return FileResponse(icon, media_type="image/png")
 
 
 @app.get("/locales/{lang}.json")

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="PrelimutensAIWorks Logo" width="180" />
+</p>
+
 # ⚡ PrelimutensAIWorks
 
 > **🇬🇧 English** | **[🇭🇺 Magyar (Hungarian)](README.hu.md)**
