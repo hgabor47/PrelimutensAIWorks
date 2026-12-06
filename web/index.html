@@ -1,0 +1,1987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PrelimutensAIWorks</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161922;
+      --panel-2: #1d2130;
+      --border: #2a3042;
+      --text: #e4e7f0;
+      --muted: #8b93a7;
+      --accent: #4f8cff;
+      --accent-hover: #3b78eb;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+    }
+    /* Top Bar */
+    header {
+      height: 48px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.4); }
+    .badge.err { color: var(--red); border-color: rgba(248, 113, 113, 0.4); }
+    .badge.kv { color: var(--purple); border-color: rgba(167, 139, 250, 0.4); }
+    .spacer { flex: 1; }
+    .mode-switch {
+      display: flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .mode-switch button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 5px 12px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .mode-switch button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .btn.success { background: #10b981; border-color: #10b981; color: #081c15; font-weight: 700; }
+    .btn.danger { background: rgba(248, 113, 113, 0.15); border-color: var(--red); color: var(--red); }
+
+    /* Main 3-column Workspace */
+    .main {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    /* Sidebar */
+    .sidebar {
+      width: 245px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+    }
+    .tabs button {
+      flex: 1;
+      padding: 8px 4px;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .tabs button.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+    .sidebar-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .file-item {
+      padding: 5px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      color: var(--text);
+    }
+    .file-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .file-name {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-del-btn {
+      opacity: 0; border: none; background: transparent; color: var(--muted); cursor: pointer;
+      font-size: 11px; padding: 0 4px; border-radius: 4px; flex-shrink: 0; transition: opacity 0.15s, color 0.15s;
+    }
+    .file-item:hover .file-del-btn { opacity: 1; }
+    .file-del-btn:hover { color: var(--red); background: rgba(239,68,68,0.14); }
+    .file-status {
+      font-size: 11px;
+      font-weight: 700;
+      width: 14px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .file-status.done { color: var(--green); }
+    .file-status.busy { color: var(--amber); }
+    .file-status.wait { color: #525a70; }
+    .file-prog-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      padding-left: 20px;
+    }
+    .file-prog-track {
+      height: 3px;
+      background: #0b0d13;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .file-prog-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--purple), var(--amber));
+      transition: width 0.2s ease;
+    }
+    .file-prog-txt {
+      font-size: 9px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-item:hover { background: var(--panel-2); }
+    .file-item.active { background: rgba(79, 140, 255, 0.2); color: #fff; }
+    .file-tag {
+      font-size: 10px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .map-pre {
+      margin: 0;
+      font-family: Consolas, "Fira Code", monospace;
+      font-size: 11px;
+      white-space: pre-wrap;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
+    /* Center Editor / Diff (collapsible!) */
+    .editor-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border-right: 1px solid var(--border);
+    }
+    .editor-col.collapsed {
+      display: none;
+    }
+    .editor-bar {
+      height: 36px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 8px;
+      font-size: 12px;
+    }
+    #editor-container, #diff-container, #doc-preview-container {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+    }
+    #diff-container, #doc-preview-container { display: none; }
+    #doc-preview-container {
+      overflow-y: auto;
+      padding: 18px 24px;
+      background: #12151e;
+      margin-top: 0;
+    }
+
+    /* Right Pipeline Panel (expands to full width when editor is collapsed!) */
+    .agent-col {
+      width: 440px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      transition: width 0.15s ease;
+    }
+    .agent-col.expanded {
+      flex: 1;
+      width: auto;
+    }
+    .meter-box {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .meter-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .meter-bar {
+      height: 6px;
+      background: var(--bg);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--green), var(--accent));
+      transition: width 0.25s ease;
+    }
+    .prompt-box {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    textarea {
+      width: 100%;
+      height: 82px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      font-family: inherit;
+      font-size: 13px;
+      resize: vertical;
+    }
+    textarea:focus { outline: none; border-color: var(--accent); }
+    .timeline {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 9px 10px;
+    }
+    .card-title {
+      font-weight: 700;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--accent);
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .card.ok { border-color: rgba(52, 211, 153, 0.45); }
+    .card.ok .card-title { color: var(--green); }
+    .card.warn { border-color: rgba(251, 191, 36, 0.45); }
+    .card.warn .card-title { color: var(--amber); }
+    .card.err { border-color: rgba(248, 113, 113, 0.5); }
+    .card.err .card-title { color: var(--red); }
+    .card pre {
+      margin: 4px 0 0;
+      white-space: pre-wrap;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .card.answer-card {
+      background: #121621;
+      border-color: rgba(52, 211, 153, 0.55);
+      padding: 13px 15px;
+    }
+    .card.answer-card pre {
+      font-family: Consolas, "Fira Code", monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      max-height: none;
+      overflow-y: visible;
+    }
+    .md-view {
+      margin-top: 8px;
+      font-family: "Roboto Condensed", "Bahnschrift SemiCondensed", "Bahnschrift Condensed", "Segoe UI", sans-serif;
+      font-size: 14.5px;
+      line-height: 1.52;
+      letter-spacing: 0.01em;
+      color: #f1f5f9;
+      word-break: break-word;
+    }
+    .md-view h1, .md-view h2, .md-view h3, .md-view h4 {
+      color: #fff;
+      margin: 12px 0 6px;
+      line-height: 1.3;
+    }
+    .md-view h1 { font-size: 17px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .md-view h2 { font-size: 15px; color: #93c5fd; }
+    .md-view h3 { font-size: 14px; color: #a7f3d0; }
+    .md-view p { margin: 6px 0; }
+    .md-view ul, .md-view ol { margin: 6px 0; padding-left: 20px; }
+    .md-view li { margin: 3px 0; }
+    .md-view code {
+      background: #1e2433;
+      color: #93c5fd;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+    }
+    .md-view pre {
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+    .md-view pre code { background: transparent; padding: 0; color: #e2e8f0; }
+    .md-view blockquote {
+      margin: 8px 0;
+      padding: 6px 12px;
+      border-left: 3px solid var(--purple);
+      background: rgba(167, 139, 250, 0.08);
+      color: #ddd6fe;
+    }
+    .md-view table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 12.5px;
+    }
+    .md-view th, .md-view td {
+      border: 1px solid var(--border);
+      padding: 6px 9px;
+      text-align: left;
+    }
+    .md-view th { background: var(--panel-2); color: #fff; font-weight: 600; }
+    .md-view tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+    .view-toggle {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .view-toggle button {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .view-toggle button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .internals-box {
+      background: #11141d;
+      border: 1px dashed var(--border);
+      border-radius: 7px;
+      padding: 7px 10px;
+    }
+    .internals-box > summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      user-select: none;
+    }
+    .internals-body {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .topic-ribbon {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 10px;
+      background: rgba(167, 139, 250, 0.12);
+      border-bottom: 1px solid rgba(167, 139, 250, 0.35);
+      font-size: 11px;
+      color: #ddd6fe;
+    }
+    .history-bar {
+      display: none;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 6px 12px;
+      background: #12151f;
+      border-bottom: 1px solid var(--border);
+    }
+    .hist-chip {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+      max-width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hist-chip.active {
+      border-color: var(--accent);
+      color: #fff;
+      background: rgba(79, 140, 255, 0.2);
+    }
+    .transform-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      line-height: 1.4;
+      background: rgba(79, 140, 255, 0.1);
+      border: 1px solid rgba(79, 140, 255, 0.35);
+      color: #dbeafe;
+    }
+    .transform-pill.fresh {
+      background: rgba(52, 211, 153, 0.08);
+      border-color: rgba(52, 211, 153, 0.35);
+      color: #d1fae5;
+    }
+    .transform-pill.cached {
+      background: rgba(251, 191, 36, 0.1);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fef3c7;
+    }
+    details summary {
+      cursor: pointer;
+      color: var(--purple);
+      font-size: 11px;
+      margin-top: 4px;
+    }
+
+    /* Config Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 99;
+    }
+    .modal {
+      width: 460px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .field input[type="text"] {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 6px 8px;
+    }
+    .check-row { display: flex; gap: 14px; font-size: 12px; color: var(--text); }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">⚡ <span data-i18n="app_title">PrelimutensAIWorks</span></div>
+    <span id="llm-badge" class="badge" data-i18n="llm_checking">LLM: checking...</span>
+    <span id="idx-badge" class="badge" data-i18n="index_badge_zero">Index: 0 chunks</span>
+    <span id="kv-badge" class="badge kv" data-i18n="kv_cache_empty">KV Cache: —</span>
+    <div class="spacer"></div>
+    <div class="mode-switch">
+      <button id="mode-code" class="active" onclick="setMode('code')" data-i18n="mode_code">Code IDE</button>
+      <button id="mode-doc" onclick="setMode('doc')" data-i18n="mode_doc">Document Engine</button>
+    </div>
+    <button id="auto-idx-btn" class="btn" onclick="toggleAutoIndex()">Auto-Index: ON</button>
+    <button id="reindex-btn" class="btn" style="display:none;" onclick="reindex(false)" data-i18n="btn_reindex">Index (USearch/Qdrant)</button>
+    <button class="btn" onclick="promptIngestUrl()" data-i18n="btn_add_url" data-i18n-title="btn_add_url_title">🌐 DownloadURL</button>
+    <div class="mode-switch" title="UI Language / Felület nyelve">
+      <button id="lang-en" class="active" onclick="setLanguage('en')">EN</button>
+      <button id="lang-hu" onclick="setLanguage('hu')">HU</button>
+    </div>
+    <button class="btn" onclick="openSettings()" data-i18n="btn_settings">⚙ Settings</button>
+  </header>
+
+  <!-- Live Dual Indexing Progress Banner (auto-shows during indexing) -->
+  <div id="idx-progress-bar" style="display:none; background:#131722; border-bottom:1px solid var(--border); padding:7px 14px; flex-shrink:0;">
+    <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px;">
+      <span id="idx-main-label" style="font-weight:600; color:#e4e7f0;">Indexelés...</span>
+      <span id="idx-main-pct" style="color:var(--green); font-weight:600;">0%</span>
+    </div>
+    <div style="height:6px; background:#0b0d13; border-radius:99px; overflow:hidden; margin-bottom:6px;">
+      <div id="idx-main-fill" style="height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--green)); transition:width 0.2s ease;"></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--muted); margin-bottom:3px;">
+      <span id="idx-sub-label">Előkészítés...</span>
+      <span id="idx-sub-pct"></span>
+    </div>
+    <div style="height:4px; background:#0b0d13; border-radius:99px; overflow:hidden;">
+      <div id="idx-sub-fill" style="height:100%; width:0%; background:linear-gradient(90deg, var(--purple), var(--amber)); transition:width 0.2s ease;"></div>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="tabs">
+        <button id="tab-files" class="active" onclick="switchSideTab('files')" data-i18n="tab_files">Files</button>
+        <button id="tab-map" onclick="switchSideTab('map')" data-i18n="tab_map">Repo/Doc Map</button>
+        <button id="tab-state" onclick="switchSideTab('state')" data-i18n="tab_state">STATE</button>
+      </div>
+      <div id="side-files" class="sidebar-body"></div>
+      <div id="side-map" class="sidebar-body" style="display:none"><pre id="map-text" class="map-pre"></pre></div>
+      <div id="side-state" class="sidebar-body" style="display:none"><pre id="state-text" class="map-pre"></pre></div>
+    </aside>
+
+    <!-- Center Editor / Diff (collapsed by default until a file is opened) -->
+    <section id="editor-col" class="editor-col collapsed">
+      <div class="editor-bar">
+        <span id="active-file-label" style="font-weight:600; color:#fff;" data-i18n="no_open_file">No file open</span>
+        <span id="file-source-badge" class="badge" style="display:none;" data-i18n="db_cache_badge">⚡ From DB (0 conversion)</span>
+        <span id="file-md-toggle" class="view-toggle" style="display:none; margin-left:6px;">
+          <button id="btn-file-preview" class="active" onclick="setFileViewMode('preview')" data-i18n="md_preview">MD Preview</button>
+          <button id="btn-file-source" onclick="setFileViewMode('source')" data-i18n="md_source">MD Source</button>
+        </span>
+        <div class="spacer"></div>
+        <button id="btn-accept-all" class="btn success" style="display:none" onclick="acceptAllDiffs()">✓ Accept All (0)</button>
+        <button id="btn-accept-diff" class="btn success" style="display:none" onclick="acceptDiff()" data-i18n="btn_accept_diff">✓ Accept & Save Diff</button>
+        <button id="btn-reject-diff" class="btn danger" style="display:none" onclick="closeDiff()" data-i18n="btn_reject_diff">✕ Reject</button>
+        <span id="code-only-actions" style="display:inline-flex; gap:8px;">
+          <button class="btn" onclick="validateCurrent()" data-i18n="btn_ast_syntax">AST Syntax</button>
+          <button class="btn" onclick="runProjectBuild()" data-i18n="btn_build_check">🔨 Build / TypeCheck</button>
+          <button class="btn" onclick="saveCurrentFile()" data-i18n="btn_save">Save (Ctrl+S)</button>
+        </span>
+        <button class="btn" onclick="setEditorCollapsed(true)" data-i18n-title="close_file_view_title" title="Collapse file viewer">✕</button>
+      </div>
+      <div id="proposal-tabs" style="display:none; background:#141720; border-bottom:1px solid var(--border); padding:5px 10px; gap:6px; flex-wrap:wrap; align-items:center;"></div>
+      <div id="doc-preview-container" class="md-view"></div>
+      <div id="editor-container"></div>
+      <div id="diff-container"></div>
+    </section>
+
+    <!-- Right Orchestrator Column -->
+    <section id="agent-col" class="agent-col expanded">
+      <div class="meter-box">
+        <div class="meter-row">
+          <span id="tok-label" data-i18n="budget_init">20k Attention Budget: 0 / 20,480 tok</span>
+          <span id="speed-label">— tok/s</span>
+        </div>
+        <div class="meter-bar"><div id="tok-fill" class="meter-fill"></div></div>
+      </div>
+      <div id="topic-ribbon" class="topic-ribbon">
+        <span id="topic-ribbon-text">🔗 Active topic: —</span>
+        <button class="btn" style="padding:2px 7px; font-size:10px;" onclick="resetConversationTopic()" data-i18n="btn_clear_topic">✕ Fresh topic</button>
+      </div>
+      <div class="prompt-box">
+        <textarea id="task-input" data-i18n-placeholder="placeholder_code" placeholder="Describe the coding task (Enter = Run, Shift+Enter = New line)..."></textarea>
+        <div style="display:flex; gap:8px;">
+          <button id="run-btn" class="btn primary" style="flex:1" onclick="runPipeline(false)" data-i18n="btn_run">▶ Run (Opus Pipeline)</button>
+          <button id="stop-btn" class="btn danger" style="display:none;" onclick="stopPipeline()" data-i18n="btn_stop">⏹ Stop</button>
+          <button class="btn" onclick="clearConversationAndTimeline()" data-i18n="btn_clear">🗑️ Clear Chat</button>
+        </div>
+      </div>
+      <div id="history-bar" class="history-bar"></div>
+      <div id="timeline" class="timeline">
+        <div class="card">
+          <div class="card-title" data-i18n="ready_title">Ready</div>
+          <div id="ready-body" style="color:var(--muted); line-height:1.5;">
+            1. Click <b>Index</b> (CPU ONNX + Hybrid Search, 0 MB VRAM).<br/>
+            2. Open a file or switch to <b>Document Engine</b>.<br/>
+            3. Run the <b>Plan → Critique → SEARCH/REPLACE → AST/Build</b> or <b>Document Q&A / Summary / Count / SQL</b> pipeline!
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700; font-size:15px;" data-i18n="settings_title">⚙ PrelimutensAIWorks Settings</div>
+      <div class="field">
+        <label data-i18n="cfg_llm_url">Local LLM Endpoint (LM Studio: 1234, llama-server: 8080)</label>
+        <input id="cfg-url" type="text" />
+      </div>
+      <div class="field">
+        <label data-i18n="cfg_llm_model">Model ID (e.g. qwen3.8-27b)</label>
+        <input id="cfg-model" type="text" />
+      </div>
+      <div class="field">
+        <label data-i18n="cfg_workspace">Project / Archive Workspace Directory (absolute path)</label>
+        <input id="cfg-ws" type="text" />
+      </div>
+      <div class="field">
+        <label data-i18n="cfg_storage_profile">Storage Profile (3 supported modes)</label>
+        <select id="cfg-storage-profile" onchange="onStorageProfileChange()" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:6px 8px;">
+          <option value="local" data-i18n="prof_local">1. All Local (SQLite + USearch — 0 external servers)</option>
+          <option value="qdrant" data-i18n="prof_qdrant">2. Local SQLite + Qdrant (recommended for 50k–100k+ chunks)</option>
+          <option value="postgres_qdrant" data-i18n="prof_pg_qdrant">3. PostgreSQL + Qdrant (Central server + Hungarian/Simple FTS)</option>
+        </select>
+      </div>
+      <div id="qdrant-fields" class="field" style="display:none;">
+        <label data-i18n="cfg_qdrant_url">Qdrant URL (e.g. http://localhost:6333)</label>
+        <input id="cfg-qdrant-url" type="text" placeholder="http://localhost:6333" />
+      </div>
+      <div id="pg-fields" style="display:none; flex-direction:column; gap:8px;">
+        <div class="field">
+          <label data-i18n="cfg_pg_dsn">PostgreSQL DSN (e.g. postgresql://user:pass@localhost:5432/dbname)</label>
+          <input id="cfg-pg-dsn" type="text" placeholder="postgresql://postgres:password@localhost:5432/qwen_ide" />
+        </div>
+        <div class="field">
+          <label data-i18n="cfg_pg_schema">PostgreSQL Schema (isolated schema in existing DB)</label>
+          <input id="cfg-pg-schema" type="text" placeholder="qwen_ide" />
+        </div>
+      </div>
+      <div class="field">
+        <label data-i18n="cfg_custom_check">Custom Build / TypeCheck command (empty = auto-detect: .NET, TS, Rust, Go, Python)</label>
+        <input id="cfg-check" type="text" placeholder="e.g. dotnet build --no-restore -v q" />
+      </div>
+      <div class="field">
+        <label data-i18n="cfg_max_heal">Max Self-Heal Retries (1–10)</label>
+        <input id="cfg-max-heal" type="number" min="1" max="10" value="5" style="width:110px;" />
+      </div>
+      <div class="check-row" style="flex-wrap:wrap;">
+        <label><input id="cfg-critique" type="checkbox" /> <span data-i18n="cfg_critique">Plan-Critique loop</span></label>
+        <label><input id="cfg-rerank" type="checkbox" /> <span data-i18n="cfg_rerank">CPU Reranker</span></label>
+        <label><input id="cfg-kv" type="checkbox" /> <span data-i18n="cfg_kv">Prefix Cache</span></label>
+        <label><input id="cfg-ocr" type="checkbox" /> <span data-i18n="cfg_ocr">RapidOCR (Scanned PDF)</span></label>
+        <label><input id="cfg-vlm" type="checkbox" /> <span data-i18n="cfg_vlm">Qwen Vision (Images/Figures)</span></label>
+        <label><input id="cfg-auto-apply-diff" type="checkbox" /> <span data-i18n="cfg_auto_apply_diff">Auto-Apply Validated Diffs</span></label>
+        <label><input id="cfg-auto-run-milestones" type="checkbox" /> <span data-i18n="cfg_auto_run_milestones">Auto-Run Milestones (M1→Mn)</span></label>
+        <label><input id="cfg-auto-run-tests" type="checkbox" /> <span data-i18n="cfg_auto_run_tests">Auto-Run Tests & Self-Heal</span></label>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+        <button class="btn" onclick="closeSettings()" data-i18n="btn_cancel">Cancel</button>
+        <button class="btn primary" onclick="saveSettings()" data-i18n="btn_save_apply">Save & Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let editor = null;
+    let diffEditor = null;
+    let activeFile = null;
+    let currentMode = 'code';
+    let activeProposal = null;
+    let pendingProposals = [];
+    let currentConfig = {};
+
+    // --- External File i18n Engine (default: 'en', switchable to 'hu' via /locales/{lang}.json) ---
+    let currentLang = localStorage.getItem('qwen_ide_lang') || 'en';
+    let i18nDict = {};
+
+    function t(key, vars = {}) {
+      let str = i18nDict[key] || key;
+      for (const [k, v] of Object.entries(vars)) {
+        str = str.replaceAll(`{${k}}`, String(v ?? ''));
+      }
+      return str;
+    }
+
+    async function loadLocale(lang) {
+      try {
+        const r = await fetch(`/locales/${lang}.json`);
+        if (r.ok) {
+          i18nDict = await r.json();
+          currentLang = lang;
+          localStorage.setItem('qwen_ide_lang', lang);
+          document.documentElement.lang = lang;
+        }
+      } catch (_) {}
+      applyTranslations();
+    }
+
+    async function setLanguage(lang) {
+      await loadLocale(lang);
+      await refreshStatus();
+      await loadFiles();
+      renderTopicAndHistory();
+      renderProposalTabs();
+    }
+
+    function applyTranslations() {
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (i18nDict[key]) el.textContent = i18nDict[key];
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        const key = el.getAttribute('data-i18n-placeholder');
+        if (i18nDict[key]) el.setAttribute('placeholder', i18nDict[key]);
+      });
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        const key = el.getAttribute('data-i18n-title');
+        if (i18nDict[key]) el.setAttribute('title', i18nDict[key]);
+      });
+      const readyEl = document.getElementById('ready-body');
+      if (readyEl && i18nDict.ready_body) readyEl.innerHTML = i18nDict.ready_body;
+
+      const btnEn = document.getElementById('lang-en');
+      const btnHu = document.getElementById('lang-hu');
+      if (btnEn) btnEn.className = currentLang === 'en' ? 'active' : '';
+      if (btnHu) btnHu.className = currentLang === 'hu' ? 'active' : '';
+
+      const ta = document.getElementById('task-input');
+      if (ta) ta.placeholder = currentMode === 'doc' ? t('placeholder_doc') : t('placeholder_code');
+      const edBtn = document.getElementById('toggle-editor-btn');
+      if (edBtn) edBtn.textContent = editorCollapsed ? t('file_view_hidden') : t('file_view');
+    }
+
+    const EXT_LANG = {
+      py: 'python', js: 'javascript', ts: 'typescript', tsx: 'typescript',
+      cs: 'csharp', cpp: 'cpp', h: 'cpp', c: 'c', rs: 'rust', go: 'go',
+      html: 'html', css: 'css', json: 'json', md: 'markdown', sql: 'sql', toml: 'ini', yaml: 'yaml'
+    };
+
+    function detectMonacoLang(path) {
+      if (!path) return 'plaintext';
+      const ext = path.split('.').pop().toLowerCase();
+      return EXT_LANG[ext] || 'plaintext';
+    }
+
+    require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' }});
+    require(['vs/editor/editor.main'], () => {
+      editor = monaco.editor.create(document.getElementById('editor-container'), {
+        value: '# Select a file from the left sidebar...\n',
+        language: 'python',
+        theme: 'vs-dark',
+        automaticLayout: true,
+        minimap: { enabled: false },
+        fontSize: 13
+      });
+      diffEditor = monaco.editor.createDiffEditor(document.getElementById('diff-container'), {
+        theme: 'vs-dark',
+        automaticLayout: true,
+        readOnly: false,
+        renderSideBySide: true,
+        fontSize: 13
+      });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, saveCurrentFile);
+      initApp();
+    });
+
+    async function initApp() {
+      await loadLocale(currentLang);
+      if (!activeFile && editor) editor.setValue(t('editor_placeholder'));
+      await refreshStatus();
+      restoreChatHistory();
+      await loadFiles();
+      await loadMaps();
+      connectIndexEvents();
+    }
+
+    let indexEventSource = null;
+    let wasIndexRunning = false;
+    let lastProgressFile = '';
+    let latestProgress = null;
+
+    function connectIndexEvents() {
+      if (indexEventSource) indexEventSource.close();
+      indexEventSource = new EventSource('/api/index/events');
+      indexEventSource.onmessage = async (msg) => {
+        try {
+          const p = JSON.parse(msg.data);
+          renderIndexProgress(p);
+        } catch (_) {}
+      };
+    }
+
+    let lastCompletedRuns = null;
+
+    async function renderIndexProgress(p) {
+      latestProgress = p;
+      const box = document.getElementById('idx-progress-bar');
+      if (lastCompletedRuns === null) {
+        lastCompletedRuns = p.completed_runs || 0;
+      }
+      if (p.running) {
+        wasIndexRunning = true;
+        box.style.display = 'block';
+        const mainPct = p.total_files > 0 ? Math.min(100, Math.round((p.file_index / p.total_files) * 100)) : 5;
+        const pauseTag = p.paused ? t('idx_paused_tag') : '';
+        document.getElementById('idx-main-label').textContent =
+          t('idx_file_progress', { cur: p.file_index, tot: p.total_files, file: p.current_file || '...', pause: pauseTag });
+        document.getElementById('idx-main-pct').textContent = `${mainPct}%`;
+        document.getElementById('idx-main-fill').style.width = `${mainPct}%`;
+
+        const subPct = p.sub_total > 0 ? Math.min(100, Math.round((p.sub_current / p.sub_total) * 100)) : 0;
+        document.getElementById('idx-sub-label').textContent = p.sub_label || t('idx_processing');
+        document.getElementById('idx-sub-pct').textContent = p.sub_total > 0 ? `${p.sub_current}/${p.sub_total} (${subPct}%)` : '';
+        document.getElementById('idx-sub-fill').style.width = `${p.sub_total > 0 ? subPct : 100}%`;
+
+        // When moving to a new file, refresh file list so the completed file flips to green ✓
+        if (p.current_file && p.current_file !== lastProgressFile) {
+          lastProgressFile = p.current_file;
+          await loadFiles();
+        } else {
+          updateInlineFileBars(p);
+        }
+      } else {
+        box.style.display = 'none';
+        lastProgressFile = '';
+        const newRunCompleted = (p.completed_runs || 0) > lastCompletedRuns;
+        if (wasIndexRunning || newRunCompleted) {
+          wasIndexRunning = false;
+          lastCompletedRuns = p.completed_runs || lastCompletedRuns;
+          if (p.phase === 'error') {
+            addCard(t('idx_error_title'), p.error || 'Unknown error', 'err');
+          } else if (p.phase === 'done' && (p.updated_files > 0 || p.deleted_files > 0)) {
+            addCard(t('idx_done_title'), t('idx_done_body', { updated: p.updated_files, skipped: p.skipped_files, chunks: p.total_chunks }), 'ok');
+          }
+          await refreshStatus();
+          await loadFiles();
+          await loadMaps();
+        } else {
+          updateInlineFileBars(p);
+        }
+      }
+    }
+
+    function updateInlineFileBars(p) {
+      document.querySelectorAll('.file-item[data-path]').forEach(el => {
+        const fpath = el.getAttribute('data-path');
+        const wrap = el.querySelector('.file-prog-wrap');
+        const fill = el.querySelector('.file-prog-fill');
+        const txt = el.querySelector('.file-prog-txt');
+        const st = el.querySelector('.file-status');
+        const isIndexed = el.getAttribute('data-indexed') === '1';
+
+        if (p && p.running && p.current_file === fpath) {
+          const pct = p.sub_total > 0 ? Math.min(100, Math.round((p.sub_current / p.sub_total) * 100)) : 15;
+          wrap.style.display = 'flex';
+          fill.style.width = `${pct}%`;
+          txt.textContent = p.sub_label || 'Feldolgozás...';
+          st.className = 'file-status busy';
+          st.textContent = '⏳';
+        } else {
+          wrap.style.display = 'none';
+          st.className = 'file-status ' + (isIndexed ? 'done' : 'wait');
+          st.textContent = isIndexed ? '✓' : '○';
+        }
+      });
+    }
+
+    async function toggleAutoIndex() {
+      const next = !currentConfig.auto_index;
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ auto_index: next })
+      });
+      await refreshStatus();
+    }
+
+    async function refreshStatus() {
+      const r = await fetch('/api/status');
+      const d = await r.json();
+      currentConfig = d.config;
+      const badge = document.getElementById('llm-badge');
+      if (d.llm.online) {
+        badge.className = 'badge ok';
+        badge.textContent = t('llm_online', { model: d.config.llm_model });
+      } else {
+        badge.className = 'badge err';
+        badge.textContent = t('llm_offline');
+      }
+      if (d.index && d.index.total_chunks !== undefined) {
+        document.getElementById('idx-badge').textContent = t('index_badge', { chunks: d.index.total_chunks, files: d.index.total_files });
+      }
+      const autoBtn = document.getElementById('auto-idx-btn');
+      if (autoBtn) {
+        autoBtn.textContent = d.config.auto_index ? t('auto_index_on') : t('auto_index_off');
+        autoBtn.style.borderColor = d.config.auto_index ? 'var(--green)' : 'var(--border)';
+      }
+      const reidxBtn = document.getElementById('reindex-btn');
+      if (reidxBtn) {
+        reidxBtn.style.display = d.config.auto_index ? 'none' : '';
+      }
+      if (d.progress) {
+        renderIndexProgress(d.progress);
+      }
+    }
+
+    async function loadFiles() {
+      const r = await fetch('/api/files');
+      const d = await r.json();
+      const el = document.getElementById('side-files');
+      el.innerHTML = '';
+      d.files.forEach(f => {
+        const div = document.createElement('div');
+        div.className = 'file-item' + (f.path === activeFile ? ' active' : '');
+        div.setAttribute('data-path', f.path);
+        div.setAttribute('data-indexed', f.indexed ? '1' : '0');
+        const stClass = f.indexed ? 'done' : 'wait';
+        const stIcon = f.indexed ? '✓' : '○';
+        const stTitle = f.indexed ? t('file_indexed_title') : t('file_waiting_title');
+        div.innerHTML = `
+          <div class="file-row">
+            <span class="file-status ${stClass}" title="${stTitle}">${stIcon}</span>
+            <span class="file-tag">${f.kind === 'doc' ? 'DOC' : 'CODE'}</span>
+            <span class="file-name" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>
+            <button class="file-del-btn" title="${escapeHtml(t('btn_delete_file'))}">✕</button>
+          </div>
+          <div class="file-prog-wrap">
+            <div class="file-prog-track"><div class="file-prog-fill"></div></div>
+            <div class="file-prog-txt"></div>
+          </div>`;
+        div.onclick = () => openFile(f.path);
+        const delBtn = div.querySelector('.file-del-btn');
+        if (delBtn) {
+          delBtn.onclick = (ev) => deleteWorkspaceFile(ev, f.path);
+        }
+        el.appendChild(div);
+      });
+      if (latestProgress) updateInlineFileBars(latestProgress);
+    }
+
+    let editorCollapsed = true;
+    let internalsContainer = null;
+    let internalsCount = 0;
+    let docHistory = []; // Compact last turns for Follow-up Query Rewriting & History Chips
+    let activeHistoryIdx = -1;
+    let streamingAnswerCard = null;
+    let lastAskedQuestion = '';
+    let activeRunAbortController = null;
+
+    function stopPipeline() {
+      if (activeRunAbortController) {
+        activeRunAbortController.abort();
+      }
+    }
+
+    async function deleteWorkspaceFile(ev, relPath) {
+      if (ev) ev.stopPropagation();
+      if (!window.confirm(t('confirm_delete_file', { file: relPath }))) return;
+      try {
+        const res = await fetch('/api/file?path=' + encodeURIComponent(relPath), { method: 'DELETE' });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          throw new Error(d.detail || 'Delete failed');
+        }
+        if (activeFile === relPath) {
+          activeFile = null;
+          document.getElementById('active-file-label').textContent = t('no_open_file');
+          if (editor) editor.setValue('');
+          setEditorCollapsed(true);
+        }
+        await refreshStatus();
+        await loadFiles();
+        await loadMaps();
+      } catch (err) {
+        addCard(t('card_error'), String(err), 'err');
+      }
+    }
+
+    // Enter = Run, Shift+Enter = Newline in prompt textarea
+    document.addEventListener('DOMContentLoaded', () => {
+      const ta = document.getElementById('task-input');
+      if (ta) {
+        ta.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            const btn = document.getElementById('run-btn');
+            if (btn && !btn.disabled) runPipeline(false);
+          }
+        });
+      }
+    });
+
+    function renderMarkdownHtml(mdText) {
+      const src = String(mdText || '');
+      if (window.marked && typeof window.marked.parse === 'function') {
+        return window.marked.parse(src, { gfm: true, breaks: true });
+      }
+      // Lightweight offline fallback if CDN is unavailable
+      return escapeHtml(src)
+        .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+        .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+        .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+        .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\n/g, '<br/>');
+    }
+
+    function createAnswerCard(title, initialText = '') {
+      const tl = document.getElementById('timeline');
+      const div = document.createElement('div');
+      div.className = 'card ok answer-card';
+      div._rawText = initialText;
+      div._viewMode = 'preview'; // Default: MD Preview!
+
+      div.innerHTML = `
+        <div class="card-title">
+          <span>${title}</span>
+          <span class="view-toggle">
+            <button class="active" data-m="preview">MD Preview</button>
+            <button data-m="source">MD Source</button>
+            <button data-m="copy" title="Markdown másolása">📋</button>
+          </span>
+        </div>
+        <div class="md-view"></div>
+        <pre style="display:none;"></pre>
+      `;
+
+      const mdEl = div.querySelector('.md-view');
+      const preEl = div.querySelector('pre');
+      const btnPrev = div.querySelector('button[data-m="preview"]');
+      const btnSrc = div.querySelector('button[data-m="source"]');
+      const btnCopy = div.querySelector('button[data-m="copy"]');
+
+      div.setContent = (txt) => {
+        div._rawText = txt || '';
+        preEl.textContent = div._rawText;
+        if (div._viewMode === 'preview') {
+          mdEl.innerHTML = renderMarkdownHtml(div._rawText);
+        }
+      };
+
+      const setModeView = (m) => {
+        div._viewMode = m;
+        btnPrev.className = m === 'preview' ? 'active' : '';
+        btnSrc.className = m === 'source' ? 'active' : '';
+        if (m === 'preview') {
+          mdEl.innerHTML = renderMarkdownHtml(div._rawText);
+          mdEl.style.display = 'block';
+          preEl.style.display = 'none';
+        } else {
+          mdEl.style.display = 'none';
+          preEl.style.display = 'block';
+        }
+      };
+
+      btnPrev.onclick = () => setModeView('preview');
+      btnSrc.onclick = () => setModeView('source');
+      btnCopy.onclick = () => {
+        navigator.clipboard.writeText(div._rawText || '');
+        btnCopy.textContent = '✓';
+        setTimeout(() => { btnCopy.textContent = '📋'; }, 1200);
+      };
+
+      div.setContent(initialText);
+      tl.appendChild(div);
+      tl.scrollTop = tl.scrollHeight;
+      return div;
+    }
+
+    function setEditorCollapsed(collapsed) {
+      editorCollapsed = collapsed;
+      const edCol = document.getElementById('editor-col');
+      const agCol = document.getElementById('agent-col');
+      const btn = document.getElementById('toggle-editor-btn');
+      if (collapsed) {
+        edCol.classList.add('collapsed');
+        agCol.classList.add('expanded');
+        if (btn) btn.textContent = t('file_view_hidden');
+      } else {
+        edCol.classList.remove('collapsed');
+        agCol.classList.remove('expanded');
+        if (btn) btn.textContent = t('file_view');
+        setTimeout(() => {
+          if (editor) editor.layout();
+          if (diffEditor) diffEditor.layout();
+        }, 60);
+      }
+    }
+
+    function toggleEditorPane() {
+      setEditorCollapsed(!editorCollapsed);
+    }
+
+    function ensureInternalsBox() {
+      if (internalsContainer) return internalsContainer;
+      const tl = document.getElementById('timeline');
+      const det = document.createElement('details');
+      det.className = 'internals-box';
+      det.innerHTML = `<summary id="internals-summary">${escapeHtml(t('internals_init'))}</summary><div class="internals-body"></div>`;
+      tl.appendChild(det);
+      internalsContainer = det.querySelector('.internals-body');
+      return internalsContainer;
+    }
+
+    function addInternalCard(title, body, variant = '', extraHtml = '') {
+      const box = ensureInternalsBox();
+      internalsCount += 1;
+      const sum = document.getElementById('internals-summary');
+      if (sum) sum.textContent = t('internals_summary', { count: internalsCount });
+      const div = document.createElement('div');
+      div.className = 'card ' + variant;
+      div.innerHTML = `<div class="card-title"><span>${title}</span></div><pre>${escapeHtml(body)}</pre>${extraHtml}`;
+      box.appendChild(div);
+      return div;
+    }
+
+    let activeFileIsDoc = false;
+    let activeFileContent = '';
+
+    function setFileViewMode(mode) {
+      const prevEl = document.getElementById('doc-preview-container');
+      const edEl = document.getElementById('editor-container');
+      const diffEl = document.getElementById('diff-container');
+      const btnP = document.getElementById('btn-file-preview');
+      const btnS = document.getElementById('btn-file-source');
+      diffEl.style.display = 'none';
+      if (mode === 'preview' && activeFileIsDoc) {
+        prevEl.innerHTML = renderMarkdownHtml(activeFileContent);
+        prevEl.style.display = 'block';
+        edEl.style.display = 'none';
+        if (btnP) btnP.className = 'active';
+        if (btnS) btnS.className = '';
+      } else {
+        prevEl.style.display = 'none';
+        edEl.style.display = 'block';
+        if (btnP) btnP.className = '';
+        if (btnS) btnS.className = 'active';
+        setTimeout(() => { if (editor) editor.layout(); }, 30);
+      }
+    }
+
+    async function openFile(path) {
+      setEditorCollapsed(false);
+      closeDiff();
+      const r = await fetch('/api/file?path=' + encodeURIComponent(path));
+      if (!r.ok) return;
+      const d = await r.json();
+      activeFile = d.path;
+      activeFileIsDoc = !!d.is_doc;
+      activeFileContent = d.content || '';
+      document.getElementById('active-file-label').textContent = d.path;
+
+      const srcBadge = document.getElementById('file-source-badge');
+      if (srcBadge) {
+        if (d.source === 'db_cache') {
+          srcBadge.style.display = 'inline-block';
+          srcBadge.className = 'badge ok';
+          srcBadge.textContent = t('db_cache_badge');
+        } else {
+          srcBadge.style.display = 'none';
+        }
+      }
+      const mdToggle = document.getElementById('file-md-toggle');
+      if (mdToggle) mdToggle.style.display = activeFileIsDoc ? 'inline-flex' : 'none';
+
+      const lang = activeFileIsDoc ? 'markdown' : detectMonacoLang(d.path);
+      const model = monaco.editor.createModel(activeFileContent, lang);
+      editor.setModel(model);
+      setFileViewMode(activeFileIsDoc ? 'preview' : 'source');
+      await loadFiles();
+    }
+
+    async function saveCurrentFile() {
+      if (!activeFile || !editor) return;
+      const r = await fetch('/api/file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: activeFile, content: editor.getValue() })
+      });
+      const d = await r.json();
+      addCard(t('saved_title'), t('saved_body', { file: activeFile }), 'ok');
+      await refreshStatus();
+      await loadMaps();
+    }
+
+    async function validateCurrent() {
+      if (!activeFile || !editor) return;
+      const r = await fetch('/api/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: activeFile, content: editor.getValue() })
+      });
+      const d = await r.json();
+      addCard(t('validator_title'), d.ok ? t('validator_ok') : d.feedback, d.ok ? 'ok' : 'err');
+    }
+
+    async function runProjectBuild() {
+      addCard(t('build_title'), t('build_running'));
+      const r = await fetch('/api/check-project', { method: 'POST' });
+      const d = await r.json();
+      if (!d.checks || !d.checks.length) {
+        addCard(t('build_title'), d.message || t('build_none'), 'warn');
+        return;
+      }
+      d.checks.forEach(c => {
+        addCard(`${c.name} (${c.ok ? 'OK' : 'ERROR'})`, `$ ${c.command}\n\n${c.output}`, c.ok ? 'ok' : 'err');
+      });
+    }
+
+    async function reindex(force) {
+      addCard(t('idx_started_title'), t('idx_started_body'));
+      await fetch('/api/index?force=' + (force ? 'true' : 'false'), { method: 'POST' });
+    }
+
+    async function loadMaps() {
+      const r = await fetch('/api/maps');
+      const d = await r.json();
+      document.getElementById('map-text').textContent = currentMode === 'doc' ? d.doc_map : d.repo_map;
+      document.getElementById('state-text').textContent = d.state;
+    }
+
+    function switchSideTab(tab) {
+      ['files', 'map', 'state'].forEach(t => {
+        document.getElementById('tab-' + t).className = (t === tab) ? 'active' : '';
+        document.getElementById('side-' + t).style.display = (t === tab) ? 'block' : 'none';
+      });
+      if (tab !== 'files') loadMaps();
+    }
+
+    function setMode(m) {
+      currentMode = m;
+      document.getElementById('mode-code').className = m === 'code' ? 'active' : '';
+      document.getElementById('mode-doc').className = m === 'doc' ? 'active' : '';
+      document.getElementById('task-input').placeholder = m === 'code'
+        ? t('placeholder_code')
+        : t('placeholder_doc');
+      // In Document mode, collapse the editor by default and hide code-only toolbar buttons
+      const codeActions = document.getElementById('code-only-actions');
+      if (codeActions) codeActions.style.display = (m === 'code') ? 'inline-flex' : 'none';
+      setEditorCollapsed(m === 'doc');
+      renderTopicAndHistory();
+      loadMaps();
+    }
+
+    function renderProposalTabs() {
+      const bar = document.getElementById('proposal-tabs');
+      const acceptAllBtn = document.getElementById('btn-accept-all');
+      if (!pendingProposals.length) {
+        bar.style.display = 'none';
+        acceptAllBtn.style.display = 'none';
+        return;
+      }
+      bar.style.display = 'flex';
+      acceptAllBtn.style.display = 'inline-block';
+      acceptAllBtn.textContent = t('btn_accept_all', { count: pendingProposals.length });
+      bar.innerHTML = `<span style="font-size:11px;color:var(--muted);margin-right:4px;">${escapeHtml(t('proposed_files'))}</span>`;
+      pendingProposals.forEach(p => {
+        const b = document.createElement('button');
+        const isSel = activeProposal && activeProposal.file_path === p.file_path;
+        b.className = 'btn' + (isSel ? ' primary' : '');
+        b.style.padding = '3px 8px';
+        b.style.fontSize = '11px';
+        b.textContent = (p.valid ? '✓ ' : '⚠ ') + p.file_path;
+        b.onclick = () => showDiff(p);
+        bar.appendChild(b);
+      });
+    }
+
+    function showDiff(proposal) {
+      setEditorCollapsed(false);
+      activeProposal = proposal;
+      document.getElementById('doc-preview-container').style.display = 'none';
+      document.getElementById('editor-container').style.display = 'none';
+      document.getElementById('diff-container').style.display = 'block';
+      document.getElementById('btn-accept-diff').style.display = 'inline-block';
+      document.getElementById('btn-reject-diff').style.display = 'inline-block';
+      document.getElementById('active-file-label').textContent = t('diff_preview_label', { file: proposal.file_path });
+      const lang = detectMonacoLang(proposal.file_path);
+      diffEditor.setModel({
+        original: monaco.editor.createModel(proposal.original_code, lang),
+        modified: monaco.editor.createModel(proposal.proposed_code, lang)
+      });
+      renderProposalTabs();
+    }
+
+    function closeDiff() {
+      activeProposal = null;
+      document.getElementById('diff-container').style.display = 'none';
+      document.getElementById('editor-container').style.display = 'block';
+      document.getElementById('btn-accept-diff').style.display = 'none';
+      document.getElementById('btn-reject-diff').style.display = 'none';
+      document.getElementById('active-file-label').textContent = activeFile || t('no_open_file');
+      renderProposalTabs();
+    }
+
+    async function acceptDiff() {
+      if (!activeProposal) return;
+      const modified = diffEditor.getModifiedEditor().getValue();
+      const targetPath = activeProposal.file_path;
+      await fetch('/api/file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: targetPath, content: modified })
+      });
+      pendingProposals = pendingProposals.filter(p => p.file_path !== targetPath);
+      addCard(t('diff_applied_title'), t('diff_applied_body', { file: targetPath }), 'ok');
+      if (pendingProposals.length > 0) {
+        showDiff(pendingProposals[0]);
+      } else {
+        closeDiff();
+        await openFile(targetPath);
+      }
+      await loadFiles();
+      await loadMaps();
+    }
+
+    async function acceptAllDiffs() {
+      if (!pendingProposals.length) return;
+      const toSave = [...pendingProposals];
+      let lastPath = null;
+      for (const p of toSave) {
+        const content = (activeProposal && activeProposal.file_path === p.file_path)
+          ? diffEditor.getModifiedEditor().getValue()
+          : p.proposed_code;
+        if (!content || !content.trim()) continue;
+        await fetch('/api/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: p.file_path, content })
+        });
+        lastPath = p.file_path;
+      }
+      pendingProposals = [];
+      closeDiff();
+      addCard(t('all_diffs_title'), t('all_diffs_body', { count: toSave.length }), 'ok');
+      await refreshStatus();
+      await loadFiles();
+      await loadMaps();
+      if (lastPath) await openFile(lastPath);
+    }
+
+    function chatStorageKey() {
+      const ws = (currentConfig && currentConfig.workspace_dir) ? String(currentConfig.workspace_dir).toLowerCase() : 'default';
+      return 'prelimutens_chat_v1::' + ws;
+    }
+
+    function persistChatHistory() {
+      try {
+        localStorage.setItem(chatStorageKey(), JSON.stringify(docHistory.slice(-30)));
+      } catch (_) {}
+    }
+
+    function restoreChatHistory() {
+      try {
+        const raw = localStorage.getItem(chatStorageKey());
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || !parsed.length) return;
+        docHistory = parsed.slice(-30);
+        activeHistoryIdx = docHistory.length - 1;
+        clearTimeline();
+        docHistory.forEach(h => {
+          addUserPromptCard(h.question);
+          if (h.answer) {
+            createAnswerCard(t('card_answer'), h.answer);
+          }
+        });
+        renderTopicAndHistory();
+        const tl = document.getElementById('timeline');
+        if (tl) tl.scrollTop = tl.scrollHeight;
+      } catch (_) {}
+    }
+
+    function addUserPromptCard(promptText) {
+      const tl = document.getElementById('timeline');
+      // Remove initial welcome/empty card if present
+      const first = tl.firstElementChild;
+      if (first && first.getAttribute('data-welcome') === '1') first.remove();
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.cssText = 'border-left:3px solid var(--accent); background:#111726;';
+      card.innerHTML = `<div class="card-title" style="color:var(--accent);">👤 Prompt</div><div style="white-space:pre-wrap; font-size:13px; color:#eef2ff;">${escapeHtml(promptText || '')}</div>`;
+      tl.appendChild(card);
+      tl.scrollTop = tl.scrollHeight;
+      return card;
+    }
+
+    function beginNewTurn(promptText) {
+      internalsContainer = null;
+      internalsCount = 0;
+      streamingAnswerCard = null;
+      addUserPromptCard(promptText);
+    }
+
+    function clearTimeline() {
+      document.getElementById('timeline').innerHTML = '';
+      internalsContainer = null;
+      internalsCount = 0;
+      streamingAnswerCard = null;
+    }
+
+    function clearConversationAndTimeline() {
+      docHistory = [];
+      activeHistoryIdx = -1;
+      try { localStorage.removeItem(chatStorageKey()); } catch (_) {}
+      clearTimeline();
+      renderTopicAndHistory();
+    }
+
+    function resetConversationTopic() {
+      clearConversationAndTimeline();
+    }
+
+    function renderTopicAndHistory() {
+      const ribbon = document.getElementById('topic-ribbon');
+      const rTxt = document.getElementById('topic-ribbon-text');
+      const hbar = document.getElementById('history-bar');
+      if (!docHistory.length || currentMode !== 'doc') {
+        ribbon.style.display = 'none';
+        hbar.style.display = 'none';
+        return;
+      }
+      const last = docHistory[docHistory.length - 1];
+      const filesTag = last.files && last.files.length ? ` (${last.files.slice(0, 2).join(', ')})` : '';
+      rTxt.textContent = t('active_topic', { topic: last.topic || last.question.slice(0, 40), files: filesTag });
+      ribbon.style.display = 'flex';
+
+      hbar.style.display = 'flex';
+      hbar.innerHTML = '';
+      docHistory.forEach((h, idx) => {
+        const chip = document.createElement('button');
+        chip.className = 'hist-chip' + (idx === activeHistoryIdx ? ' active' : '');
+        chip.textContent = `#${idx + 1} ${h.topic || h.question.slice(0, 24)}`;
+        chip.title = h.standalone_query || h.question;
+        chip.onclick = () => showHistoryTurn(idx);
+        hbar.appendChild(chip);
+      });
+    }
+
+    function showHistoryTurn(idx) {
+      const h = docHistory[idx];
+      if (!h) return;
+      activeHistoryIdx = idx;
+      renderTopicAndHistory();
+      clearTimeline();
+      renderTransformPill({
+        is_followup: h.is_followup,
+        original: h.question,
+        standalone: h.standalone_query || h.question,
+        cached: h.cached,
+      });
+      createAnswerCard(t('card_answer'), h.answer);
+    }
+
+    function renderTransformPill(ev) {
+      const tl = document.getElementById('timeline');
+      const div = document.createElement('div');
+      if (ev.cached) {
+        div.className = 'transform-pill cached';
+        const simPct = Math.round((ev.similarity || 1.0) * 100);
+        div.innerHTML = `<span>${t('pill_cached', { pct: simPct, query: escapeHtml(ev.standalone) })}</span>`
+          + `<button class="btn" style="padding:2px 8px;font-size:11px;" onclick="runPipeline(true)">${escapeHtml(t('btn_regenerate'))}</button>`;
+      } else if (ev.is_followup) {
+        div.className = 'transform-pill';
+        div.innerHTML = `<span>${t('pill_followup', { orig: escapeHtml(ev.original), standalone: escapeHtml(ev.standalone) })}</span>`;
+      } else {
+        div.className = 'transform-pill fresh';
+        div.innerHTML = `<span>${t('pill_fresh', { standalone: escapeHtml(ev.standalone) })}</span>`;
+      }
+      tl.appendChild(div);
+      tl.scrollTop = tl.scrollHeight;
+    }
+
+    function ensureStreamingAnswerCard() {
+      if (streamingAnswerCard) return streamingAnswerCard;
+      streamingAnswerCard = createAnswerCard(t('card_answer'), '');
+      return streamingAnswerCard;
+    }
+
+    function addCard(title, body, variant = '', extraHtml = '') {
+      const tl = document.getElementById('timeline');
+      const div = document.createElement('div');
+      div.className = 'card ' + variant;
+      div.innerHTML = `<div class="card-title"><span>${title}</span></div><pre>${escapeHtml(body)}</pre>${extraHtml}`;
+      tl.appendChild(div);
+      tl.scrollTop = tl.scrollHeight;
+      return div;
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    }
+
+    function updateTelemetry(ev) {
+      const total = (ev.prompt_tokens || 0) + (ev.completion_tokens || 0);
+      const budget = ev.budget_tokens || 20480;
+      const pct = Math.min(100, Math.round((total / budget) * 100));
+      document.getElementById('tok-label').textContent = t('budget_label', { used: total.toLocaleString(), budget: budget.toLocaleString(), pct });
+      document.getElementById('tok-fill').style.width = pct + '%';
+      document.getElementById('speed-label').textContent = `${ev.tokens_per_sec || 0} tok/s (${ev.elapsed_ms} ms)`;
+      if (ev.prompt_tokens > 0) {
+        const kvPct = Math.round(((ev.cached_tokens || 0) / ev.prompt_tokens) * 100);
+        document.getElementById('kv-badge').textContent = t('kv_cache', { tokens: ev.cached_tokens, pct: kvPct });
+      }
+      if (ev.thinking) {
+        addInternalCard(t('card_thinking', { phase: ev.phase }), '', '', `<details><summary>${escapeHtml(t('thinking_summary', { len: ev.thinking.length }))}</summary><pre>${escapeHtml(ev.thinking)}</pre></details>`);
+      }
+    }
+
+    async function runPipeline(bypassCache = false, milestoneOpts = null) {
+      const input = milestoneOpts
+        ? milestoneOpts.task
+        : ((bypassCache && lastAskedQuestion)
+            ? lastAskedQuestion
+            : document.getElementById('task-input').value.trim());
+      if (!input) return;
+      lastAskedQuestion = input;
+      const btn = document.getElementById('run-btn');
+      const stopBtn = document.getElementById('stop-btn');
+      btn.disabled = true;
+      btn.textContent = t('btn_running');
+      if (stopBtn) stopBtn.style.display = '';
+      activeRunAbortController = new AbortController();
+      pendingProposals = [];
+      renderProposalTabs();
+      beginNewTurn(input);
+      if (!milestoneOpts) {
+        document.getElementById('task-input').value = '';
+      }
+
+      const endpoint = (currentMode === 'doc' && !milestoneOpts) ? '/api/run/doc' : '/api/run/code';
+      const compactHistory = docHistory.slice(-4).map(h => ({
+        question: h.question,
+        topic: h.topic,
+        summary: (h.answer || '').slice(0, 260),
+        files: h.files || [],
+        memo_path: h.memo_path || ''
+      }));
+      const body = (currentMode === 'doc' && !milestoneOpts)
+        ? { question: input, active_file: activeFile, history: compactHistory, bypass_cache: !!bypassCache, lang: currentLang }
+        : {
+            task: input,
+            active_file: activeFile,
+            active_code: editor ? editor.getValue() : null,
+            history: compactHistory,
+            plan_path: milestoneOpts ? milestoneOpts.plan_path : null,
+            milestone_id: milestoneOpts ? milestoneOpts.milestone_id : null,
+            lang: currentLang
+          };
+
+      try {
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: activeRunAbortController.signal
+        });
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n\n');
+          buffer = lines.pop();
+          for (const chunk of lines) {
+            if (!chunk.startsWith('data: ')) continue;
+            const ev = JSON.parse(chunk.slice(6));
+            handleStreamEvent(ev);
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          addCard('⏹ STOP', t('card_stopped'), 'warn');
+        } else {
+          addCard(t('card_net_error'), String(err), 'err');
+        }
+      } finally {
+        activeRunAbortController = null;
+        btn.disabled = false;
+        btn.textContent = t('btn_run');
+        if (stopBtn) stopBtn.style.display = 'none';
+        loadMaps();
+      }
+    }
+
+    function handleStreamEvent(ev) {
+      if (ev.type === 'phase') {
+        // Keep Planner, Executor, Map, Reduce visible; tuck Router & Context into collapsible internals
+        if (ev.phase === 'router' || ev.phase === 'context') {
+          addInternalCard(ev.phase, ev.message);
+        } else {
+          addCard(ev.phase, ev.message);
+        }
+      } else if (ev.type === 'web_ingested') {
+        const badge = ev.cached ? t('web_cached_badge') : t('web_fetched_badge');
+        const card = addCard(`🌐 ${ev.title || ev.url}`, `${badge} • ${ev.path} (${ev.chars} chars)\n${ev.url}`, 'ok');
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; gap:6px; margin-top:6px;';
+        const bView = document.createElement('button');
+        bView.className = 'btn';
+        bView.textContent = t('btn_view_web_md');
+        bView.onclick = () => { setEditorCollapsed(false); openFile(ev.path); };
+        const bExt = document.createElement('button');
+        bExt.className = 'btn';
+        bExt.textContent = t('btn_open_ext_url');
+        bExt.onclick = () => window.open(ev.url, '_blank', 'noopener,noreferrer');
+        row.appendChild(bView);
+        row.appendChild(bExt);
+        card.appendChild(row);
+        loadFiles();
+      } else if (ev.type === 'web_ingest_error') {
+        addCard('🌐 Web Ingest Error', `${ev.url}\n${ev.message}`, 'warn');
+      } else if (ev.type === 'memo_saved') {
+        const badge = ev.appended ? t('memo_updated_badge') : t('memo_created_badge');
+        const card = addCard(`🧠 ${ev.topic || 'Auto-Memo'}`, `${badge} • ${ev.path} (${ev.chars} chars)`, 'ok');
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.style.marginTop = '6px';
+        btn.textContent = t('btn_view_memo');
+        btn.onclick = () => { setEditorCollapsed(false); openFile(ev.path); };
+        card.appendChild(btn);
+        loadFiles();
+      } else if (ev.type === 'milestone_plan') {
+        renderMilestonePlanCard(ev);
+        loadFiles();
+      } else if (ev.type === 'diff_applied') {
+        if (ev.reason === 'runtime_self_heal') {
+          addCard('🔧 Self-Heal Saved', `${ev.file_path}`, 'ok');
+        }
+        loadFiles();
+      } else if (ev.type === 'milestone_completed') {
+        addCard(`✅ M${ev.milestone_id} OK`, `${ev.title || ''} (${ev.path || ''})`, 'ok');
+        loadFiles();
+      } else if (ev.type === 'project_test') {
+        const lines = (ev.checks || []).map(c => `${c.ok ? '✓' : '✕'} ${c.name}: ${(c.output || '').slice(0, 300)}`).join('\n');
+        addCard(`🧪 Build / Test (#${ev.attempt || 1})`, lines || (ev.ok ? 'PASS' : 'FAIL'), ev.ok ? 'ok' : 'warn');
+      } else if (ev.type === 'context') {
+        const list = (ev.hits || []).map(h => `• ${h.file} :: ${h.symbol} (${h.lines}) [${h.score}]`).join('\n');
+        const extra = ev.counts ? '\n\nCOUNTS:\n' + JSON.stringify(ev.counts, null, 2) : '';
+        addInternalCard(t('card_context'), `Static KV-prefix: ~${ev.prefix_tokens_est} tok\n${list || t('no_hits')}${extra}`);
+      } else if (ev.type === 'telemetry') {
+        updateTelemetry(ev);
+      } else if (ev.type === 'plan') {
+        addInternalCard(t('card_plan'), JSON.stringify(ev.plan, null, 2), 'ok');
+      } else if (ev.type === 'critique') {
+        const ok = ev.critique.ok;
+        addInternalCard(t('card_critique'), ok ? t('critique_ok') : JSON.stringify(ev.critique.issues, null, 2), ok ? 'ok' : 'warn');
+      } else if (ev.type === 'validation') {
+        addInternalCard(t('card_validator', { file: ev.file, attempt: ev.attempt }), ev.ok ? `✓ OK (${(ev.match_modes || []).join(', ')})` : ev.feedback, ev.ok ? 'ok' : 'warn');
+      } else if (ev.type === 'patch_preview') {
+        const p = ev.proposal;
+        if (p.applied) {
+          const card = addCard(`✅ ${p.file_path}`, p.unified_diff || 'Saved', 'ok');
+          const btn = document.createElement('button');
+          btn.className = 'btn';
+          btn.style.marginTop = '6px';
+          btn.textContent = `📄 ${p.file_path}`;
+          btn.onclick = () => { setEditorCollapsed(false); openFile(p.file_path); };
+          card.appendChild(btn);
+          loadFiles();
+        } else {
+          if (p.proposed_code && p.proposed_code.trim()) {
+            pendingProposals = pendingProposals.filter(x => x.file_path !== p.file_path);
+            pendingProposals.push(p);
+            renderProposalTabs();
+          }
+          const card = addCard(t('card_proposed_diff', { file: p.file_path }), p.unified_diff || t('no_changes'), p.valid ? 'ok' : 'warn');
+          const btn = document.createElement('button');
+          btn.className = 'btn primary';
+          btn.style.marginTop = '6px';
+          btn.textContent = t('btn_open_diff');
+          btn.onclick = () => showDiff(p);
+          card.appendChild(btn);
+          if (p.unified_diff) showDiff(p);
+        }
+      } else if (ev.type === 'query_transform') {
+        window._lastTransform = ev;
+        renderTransformPill(ev);
+      } else if (ev.type === 'answer_delta') {
+        const card = ensureStreamingAnswerCard();
+        card.setContent((card._rawText || '') + (ev.delta || ''));
+        const tl = document.getElementById('timeline');
+        tl.scrollTop = tl.scrollHeight;
+      } else if (ev.type === 'done') {
+        let finalCardEl = null;
+        if (ev.answer) {
+          if (streamingAnswerCard) {
+            streamingAnswerCard.setContent(ev.answer);
+            finalCardEl = streamingAnswerCard;
+          } else {
+            finalCardEl = createAnswerCard(t('card_answer'), ev.answer);
+          }
+          if (ev.answer || ev.summary) {
+            const tr = window._lastTransform || {};
+            docHistory.push({
+              question: lastAskedQuestion,
+              standalone_query: ev.standalone_query || lastAskedQuestion,
+              topic: ev.topic_label || ev.topic || lastAskedQuestion.slice(0, 36),
+              answer: ev.answer || ev.summary || '',
+              files: ev.files || [],
+              memo_path: ev.memo_path || '',
+              plan_path: ev.plan_path || '',
+              mode: ev.mode || currentMode,
+              is_followup: !!tr.is_followup,
+              cached: !!ev.cached
+            });
+            if (docHistory.length > 30) docHistory.shift();
+            activeHistoryIdx = docHistory.length - 1;
+            persistChatHistory();
+            renderTopicAndHistory();
+          }
+        } else {
+          finalCardEl = addCard(t('card_done'), ev.summary || 'Pipeline completed.', 'ok answer-card');
+          if (ev.summary) {
+            docHistory.push({
+              question: lastAskedQuestion,
+              standalone_query: lastAskedQuestion,
+              topic: ev.topic || lastAskedQuestion.slice(0, 36),
+              answer: ev.summary,
+              files: ev.files || [],
+              memo_path: ev.memo_path || '',
+              plan_path: ev.plan_path || '',
+              mode: ev.mode || currentMode,
+              is_followup: false,
+              cached: false
+            });
+            if (docHistory.length > 30) docHistory.shift();
+            activeHistoryIdx = docHistory.length - 1;
+            persistChatHistory();
+            renderTopicAndHistory();
+          }
+        }
+        if (finalCardEl && ev.plan_path && ev.milestone_id && !(currentConfig && currentConfig.auto_run_milestones)) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;';
+          const btnDone = document.createElement('button');
+          btnDone.className = 'btn success';
+          btnDone.textContent = t('btn_mark_milestone_done', { id: ev.milestone_id });
+          btnDone.onclick = () => completeMilestoneAndOfferNext(ev.plan_path, ev.milestone_id, finalCardEl, btnDone);
+          const btnOpen = document.createElement('button');
+          btnOpen.className = 'btn';
+          btnOpen.textContent = t('btn_view_plan');
+          btnOpen.onclick = () => { setEditorCollapsed(false); openFile(ev.plan_path); };
+          row.appendChild(btnDone);
+          row.appendChild(btnOpen);
+          finalCardEl.appendChild(row);
+        }
+      } else if (ev.type === 'error') {
+        addCard(t('card_error'), ev.message, 'err');
+      }
+    }
+
+    function renderMilestonePlanCard(ev) {
+      const isAuto = !!(ev.auto_running || (currentConfig && currentConfig.auto_run_milestones));
+      const card = addCard(`🗺️ ${ev.title || 'Milestone Plan'}`, `${ev.overview || ''}\n📄 ${ev.path}`, 'ok answer-card');
+      const list = document.createElement('div');
+      list.style.cssText = 'display:flex; flex-direction:column; gap:8px; margin-top:10px;';
+      (ev.milestones || []).forEach(m => {
+        const item = document.createElement('div');
+        item.style.cssText = 'background:#0f131c; border:1px solid var(--border); border-radius:8px; padding:8px 10px;';
+        const filesStr = (m.files || []).length ? `<div style="font-size:11px; color:var(--muted); margin-top:4px;">Files: ${m.files.map(escapeHtml).join(', ')}</div>` : '';
+        item.innerHTML = `<div style="font-weight:600; color:#fff;">${m.done ? '☑' : '☐'} M${m.id}: ${escapeHtml(m.title)}</div>`
+          + `<div style="font-size:12px; color:#cbd3e6; margin-top:3px;">${escapeHtml(m.goal || '')}</div>`
+          + filesStr;
+        if (!isAuto) {
+          const bRun = document.createElement('button');
+          bRun.className = 'btn primary';
+          bRun.style.marginTop = '6px';
+          bRun.textContent = t('btn_run_milestone', { id: m.id });
+          bRun.onclick = () => runPipeline(false, {
+            task: `Implement Milestone M${m.id}: ${m.title}`,
+            plan_path: ev.path,
+            milestone_id: m.id
+          });
+          item.appendChild(bRun);
+        }
+        list.appendChild(item);
+      });
+      card.appendChild(list);
+
+      const footer = document.createElement('div');
+      footer.style.cssText = 'display:flex; gap:8px; margin-top:10px;';
+      const bView = document.createElement('button');
+      bView.className = 'btn';
+      bView.textContent = t('btn_view_plan');
+      bView.onclick = () => { setEditorCollapsed(false); openFile(ev.path); };
+      footer.appendChild(bView);
+      card.appendChild(footer);
+    }
+
+    async function completeMilestoneAndOfferNext(planPath, milestoneId, cardEl, btnEl) {
+      btnEl.disabled = true;
+      try {
+        const res = await fetch('/api/plans/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: planPath, milestone_id: milestoneId, done: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed');
+        btnEl.textContent = `✓ M${milestoneId} OK`;
+        loadFiles();
+        if (data.next_milestone) {
+          const nm = data.next_milestone;
+          const bNext = document.createElement('button');
+          bNext.className = 'btn primary';
+          bNext.textContent = t('btn_next_milestone', { id: nm.id, title: nm.title });
+          bNext.onclick = () => runPipeline(false, {
+            task: `Implement Milestone M${nm.id}: ${nm.title}`,
+            plan_path: planPath,
+            milestone_id: nm.id
+          });
+          btnEl.parentElement.appendChild(bNext);
+        }
+      } catch (err) {
+        btnEl.disabled = false;
+        addCard(t('card_error'), String(err), 'err');
+      }
+    }
+
+    function onStorageProfileChange() {
+      const prof = document.getElementById('cfg-storage-profile').value;
+      document.getElementById('qdrant-fields').style.display = (prof === 'qdrant' || prof === 'postgres_qdrant') ? 'block' : 'none';
+      document.getElementById('pg-fields').style.display = (prof === 'postgres_qdrant') ? 'flex' : 'none';
+    }
+
+    async function promptIngestUrl() {
+      const url = window.prompt(t('prompt_add_url'), 'https://');
+      if (!url || !url.trim() || url.trim() === 'https://') return;
+      const card = addCard('🌐 Web Ingest', t('web_fetching_msg', { url: url.trim() }));
+      try {
+        const res = await fetch('/api/ingest-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url.trim(), force_refresh: false })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Fetch failed');
+        card.remove();
+        handleStreamEvent({ type: 'web_ingested', ...data });
+        setEditorCollapsed(false);
+        await openFile(data.path);
+      } catch (err) {
+        card.remove();
+        addCard('🌐 Web Ingest Error', String(err), 'warn');
+      }
+    }
+
+    function openSettings() {
+      document.getElementById('cfg-url').value = currentConfig.llm_base_url || '';
+      document.getElementById('cfg-model').value = currentConfig.llm_model || '';
+      document.getElementById('cfg-ws').value = currentConfig.workspace_dir || '';
+      const db = currentConfig.db_backend || 'sqlite';
+      const vb = currentConfig.vector_backend || 'usearch';
+      let prof = 'local';
+      if (db === 'postgres') prof = 'postgres_qdrant';
+      else if (vb === 'qdrant') prof = 'qdrant';
+      document.getElementById('cfg-storage-profile').value = prof;
+      document.getElementById('cfg-qdrant-url').value = currentConfig.qdrant_url || 'http://localhost:6333';
+      document.getElementById('cfg-pg-dsn').value = currentConfig.postgres_dsn || '';
+      document.getElementById('cfg-pg-schema').value = currentConfig.postgres_schema || 'qwen_ide';
+      onStorageProfileChange();
+      document.getElementById('cfg-check').value = currentConfig.custom_check_command || '';
+      document.getElementById('cfg-max-heal').value = currentConfig.max_heal_retries || 5;
+      document.getElementById('cfg-critique').checked = !!currentConfig.enable_plan_critique;
+      document.getElementById('cfg-rerank').checked = !!currentConfig.use_reranker;
+      document.getElementById('cfg-kv').checked = !!currentConfig.enable_prefix_cache;
+      document.getElementById('cfg-ocr').checked = !!currentConfig.enable_ocr;
+      document.getElementById('cfg-vlm').checked = !!currentConfig.enable_vlm_images;
+      document.getElementById('cfg-auto-apply-diff').checked = !!currentConfig.auto_apply_diff;
+      document.getElementById('cfg-auto-run-milestones').checked = !!currentConfig.auto_run_milestones;
+      document.getElementById('cfg-auto-run-tests').checked = currentConfig.auto_run_tests !== false;
+      document.getElementById('settings-modal').style.display = 'flex';
+    }
+    function closeSettings() { document.getElementById('settings-modal').style.display = 'none'; }
+    async function saveSettings() {
+      const prof = document.getElementById('cfg-storage-profile').value;
+      const db_backend = (prof === 'postgres_qdrant') ? 'postgres' : 'sqlite';
+      const vector_backend = (prof === 'local') ? 'usearch' : 'qdrant';
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          llm_base_url: document.getElementById('cfg-url').value,
+          llm_model: document.getElementById('cfg-model').value,
+          workspace_dir: document.getElementById('cfg-ws').value,
+          db_backend,
+          postgres_dsn: document.getElementById('cfg-pg-dsn').value,
+          postgres_schema: document.getElementById('cfg-pg-schema').value,
+          vector_backend,
+          qdrant_url: document.getElementById('cfg-qdrant-url').value,
+          custom_check_command: document.getElementById('cfg-check').value,
+          enable_plan_critique: document.getElementById('cfg-critique').checked,
+          use_reranker: document.getElementById('cfg-rerank').checked,
+          enable_prefix_cache: document.getElementById('cfg-kv').checked,
+          enable_ocr: document.getElementById('cfg-ocr').checked,
+          enable_vlm_images: document.getElementById('cfg-vlm').checked,
+          auto_apply_diff: document.getElementById('cfg-auto-apply-diff').checked,
+          auto_run_milestones: document.getElementById('cfg-auto-run-milestones').checked,
+          auto_run_tests: document.getElementById('cfg-auto-run-tests').checked,
+          max_heal_retries: parseInt(document.getElementById('cfg-max-heal').value, 10) || 5
+        })
+      });
+      closeSettings();
+      await initApp();
+    }
+  </script>
+</body>
+</html>

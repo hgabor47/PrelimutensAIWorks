@@ -1,0 +1,73 @@
+# ==============================================================================
+# PrelimutensAIWorks — .gitignore (Source-only repository)
+# ==============================================================================
+
+# Python / uv environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Local secrets & runtime configuration (keep .env.example!)
+.env
+.env.local
+
+# Downloaded LLM binaries, weights & local model caches
+bin/
+models/
+*.gguf
+*.bin
+*.onnx
+*.safetensors
+*.pt
+*.pth
+
+# Vector / SQLite / DuckDB index databases & runtime state
+.qwen_ide_index/
+**/.qwen_ide_index/
+_web_cache/
+**/_web_cache/
+*.usearch
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.sqlite3
+
+# Large user documents & archives (keep doc/MEGVALOSULASI_DOKUMENTACIO.md!)
+*.pdf
+*.docx
+*.xlsx
+*.xlsm
+*.zip
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Local test workspaces & private docs
+code/
+code2/
+doc/
+_memo_cache/
+**/_memo_cache/
+_plans/
+**/_plans/
+
+# OS & IDE noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.vs/
+*.log

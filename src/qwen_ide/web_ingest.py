@@ -1,0 +1,306 @@
+from __future__ import annotations
+
+import hashlib
+import html as html_lib
+import ipaddress
+import re
+import socket
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+import httpx
+
+WEB_CACHE_DIR = "_web_cache"
+MAX_DOWNLOAD_BYTES = 5_000_000  # 5 MB safety limit
+USER_AGENT = "PrelimutensAIWorks/0.1 (+https://github.com/prelimutens/PrelimutensAIWorks; local-rag-fetcher)"
+
+# Matches http:// or https:// URLs, including Wikipedia-style parentheses like Mercenary_(video_game)
+_URL_CANDIDATE_RE = re.compile(r"https?://[^\s<>\"'{}|\\^`]+", re.IGNORECASE)
+_TRAILING_PUNCT = ".,;:!?\"'<>[]{}"
+_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+@dataclass
+class WebPageResult:
+    url: str
+    final_url: str
+    title: str
+    markdown: str
+    chars: int
+
+
+@dataclass
+class WebIngestResult:
+    url: str
+    rel_path: str
+    title: str
+    chars: int
+    cached: bool
+    indexed_chunks: int = 0
+
+
+def _strip_trailing_punctuation(raw: str) -> str:
+    """
+    Strip sentence-ending punctuation from a URL while preserving balanced parentheses
+    (e.g., https://en.wikipedia.org/wiki/Mercenary_(video_game)).
+    """
+    u = raw.strip()
+    while u:
+        last = u[-1]
+        if last in _TRAILING_PUNCT:
+            u = u[:-1]
+            continue
+        if last == ")":
+            # Keep ')' only if there are at least as many '(' as ')'
+            if u.count(")") > u.count("("):
+                u = u[:-1]
+                continue
+        break
+    return u
+
+
+def extract_urls(text: str, max_urls: int = 3) -> list[str]:
+    """Extract unique public HTTP(S) URLs from user text in order of appearance."""
+    if not text:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _URL_CANDIDATE_RE.finditer(text):
+        cleaned = _strip_trailing_punctuation(match.group(0))
+        if not cleaned or cleaned in seen:
+            continue
+        parsed = urlparse(cleaned)
+        if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
+            seen.add(cleaned)
+            found.append(cleaned)
+            if len(found) >= max_urls:
+                break
+    return found
+
+
+def validate_public_url(url: str) -> str:
+    """
+    Validate URL scheme and block localhost / private / link-local IPs (SSRF protection).
+    Returns normalized URL or raises ValueError.
+    """
+    u = url.strip()
+    parsed = urlparse(u)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError(f"Only http:// and https:// URLs are allowed (got: {parsed.scheme!r}).")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("URL is missing a hostname.")
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError(f"Blocked local/internal hostname: {host}")
+
+    # Direct IP literal check
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+        ):
+            raise ValueError(f"Blocked non-public IP address: {host}")
+        return u
+    except ValueError as exc:
+        if "Blocked non-public" in str(exc):
+            raise
+
+    # DNS resolution check
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"Could not resolve hostname '{host}': {exc}") from exc
+
+    for info in infos:
+        addr = info[4][0]
+        try:
+            ip_obj = ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+        ):
+            raise ValueError(f"Blocked non-public resolved IP ({addr}) for host '{host}'.")
+
+    return u
+
+
+def slugify_url(url: str) -> str:
+    """Create a deterministic, filesystem-safe .md filename for a URL."""
+    parsed = urlparse(url)
+    host = re.sub(r"[^a-zA-Z0-9]+", "_", parsed.netloc.lower()).strip("_")
+    path_raw = unquote(parsed.path or "").strip("/")
+    path_slug = re.sub(r"[^a-zA-Z0-9]+", "_", path_raw).strip("_")
+    if not path_slug:
+        path_slug = "index"
+    digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
+    combined = f"{host}__{path_slug}"[:72].rstrip("_")
+    return f"{combined}_{digest}.md"
+
+
+def _extract_html_title(raw_html: str) -> str:
+    m = _TITLE_RE.search(raw_html)
+    if not m:
+        return ""
+    title = html_lib.unescape(_TAG_RE.sub("", m.group(1)))
+    return re.sub(r"\s+", " ", title).strip()
+
+
+def html_to_clean_markdown(raw_html: str, url: str = "") -> tuple[str, str]:
+    """
+    Extract main article content and title from raw HTML as clean Markdown.
+    Uses trafilatura (with tables + headings preserved) and falls back cleanly if needed.
+    """
+    title = _extract_html_title(raw_html)
+    body = ""
+    try:
+        import trafilatura
+
+        meta = trafilatura.extract_metadata(raw_html, default_url=url or None)
+        if meta and getattr(meta, "title", None):
+            title = str(meta.title).strip() or title
+
+        extracted = trafilatura.extract(
+            raw_html,
+            url=url or None,
+            output_format="markdown",
+            include_tables=True,
+            include_formatting=True,
+            include_links=False,
+            include_comments=False,
+            favor_recall=True,
+        )
+        if extracted and extracted.strip():
+            body = extracted.strip()
+    except Exception:
+        body = ""
+
+    if not body:
+        # Fallback: strip scripts/styles/tags
+        cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html, flags=re.IGNORECASE | re.DOTALL)
+        cleaned = html_lib.unescape(_TAG_RE.sub("\n", cleaned))
+        lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+        body = "\n\n".join(lines)
+
+    if not title:
+        title = urlparse(url).path.strip("/").split("/")[-1] or urlparse(url).netloc or "Web Page"
+        title = unquote(title).replace("_", " ")
+
+    return title, body
+
+
+def fetch_url_to_markdown(url: str, timeout: float = 20.0) -> WebPageResult:
+    """Download a public URL and convert its main content into structured Markdown."""
+    safe_url = validate_public_url(url)
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,*/*;q=0.5",
+        "Accept-Language": "en,hu;q=0.9",
+    }
+
+    with httpx.Client(follow_redirects=True, timeout=timeout, headers=headers) as client:
+        with client.stream("GET", safe_url) as resp:
+            resp.raise_for_status()
+            # Re-validate final redirect destination against SSRF
+            final_url = validate_public_url(str(resp.url))
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if ctype and not any(
+                t in ctype for t in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
+            ):
+                raise ValueError(f"Unsupported content-type for web ingest: {ctype}")
+
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in resp.iter_bytes():
+                total += len(chunk)
+                if total > MAX_DOWNLOAD_BYTES:
+                    raise ValueError(f"Page exceeds maximum size limit ({MAX_DOWNLOAD_BYTES // 1_000_000} MB).")
+                chunks.append(chunk)
+
+            raw_bytes = b"".join(chunks)
+            encoding = resp.encoding or "utf-8"
+            raw_text = raw_bytes.decode(encoding, errors="replace")
+
+    if "text/plain" in ctype or "text/markdown" in ctype:
+        title = unquote(urlparse(final_url).path.strip("/").split("/")[-1] or urlparse(final_url).netloc)
+        body = raw_text.strip()
+    else:
+        title, body = html_to_clean_markdown(raw_text, url=final_url)
+
+    if not body or len(body.strip()) < 40:
+        raise ValueError("Could not extract readable text from the page (it may require JavaScript or login).")
+
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    md = (
+        f"# {title}\n\n"
+        f"> **Source URL:** {final_url}\n"
+        f"> **Fetched:** {fetched_at}\n\n"
+        f"---\n\n"
+        f"{body}\n"
+    )
+    return WebPageResult(
+        url=safe_url,
+        final_url=final_url,
+        title=title,
+        markdown=md,
+        chars=len(md),
+    )
+
+
+def ingest_url_into_workspace(
+    url: str,
+    workspace_dir: Path,
+    store: Any,
+    force_refresh: bool = False,
+) -> WebIngestResult:
+    """
+    Fetch a public URL, save clean Markdown into `<workspace>/_web_cache/<slug>.md`,
+    and immediately run incremental indexing so HybridStore (FTS + Vectors + DocMap) has it ready.
+    """
+    safe_url = validate_public_url(url)
+    cache_dir = Path(workspace_dir) / WEB_CACHE_DIR
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    filename = slugify_url(safe_url)
+    target = cache_dir / filename
+    rel_path = f"{WEB_CACHE_DIR}/{filename}"
+
+    cached = False
+    title = ""
+    chars = 0
+
+    if target.exists() and not force_refresh:
+        existing = target.read_text(encoding="utf-8", errors="ignore")
+        if len(existing.strip()) > 60:
+            cached = True
+            chars = len(existing)
+            first_line = existing.splitlines()[0].lstrip("#").strip() if existing.splitlines() else filename
+            title = first_line or filename
+
+    if not cached:
+        page = fetch_url_to_markdown(safe_url)
+        target.write_text(page.markdown, encoding="utf-8")
+        title = page.title
+        chars = page.chars
+
+    # Incremental index: only hashes/embeds new or changed files (fast!)
+    stats = store.index_workspace(force=False)
+    return WebIngestResult(
+        url=safe_url,
+        rel_path=rel_path,
+        title=title,
+        chars=chars,
+        cached=cached,
+        indexed_chunks=int(stats.get("chunks_indexed", 0) or 0),
+    )
