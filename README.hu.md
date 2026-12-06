@@ -6,8 +6,12 @@
 
 > [!TIP]
 > **🚀 Tényleg „csak letöltöd és megy” — 0 felhő, 0 API-számla, 0 Docker!**
-> Futtass **egyetlen telepítőt** (Windows-on `.\install.ps1`, Linuxon `./install.sh`): automatikusan felismeri a videókártyádat, letölti a hozzá illő `llama.cpp` motort + a pontosan behangolt **Qwen 4 35B** vagy **Qwen 3.8 27B** GGUF modellt, és mindent beállít helyben. Ezután csak `.\start.ps1` / `./start.sh`, és máris nyílik a **http://127.0.0.1:8765**.
+> **Windows-on** elég elindítani az **Inno Setup telepítőt (`PrelimutensAIWorks-Setup.exe`)** vagy duplán kattintani az **`install.bat`** fájlra, és egy modern „Tovább → Tovább → Kész” **Grafikus Telepítő Varázsló** végigvezet mindenen (Linuxon `./install.sh`). Automatikusan felismeri a GPU-dat, letölti a hozzá illő `llama.cpp` motort + a pontosan behangolt **Qwen 4 35B** vagy **Qwen 3.8 27B** GGUF modellt, és létrehozza a Start menü ikonokat.
 > **Nem kell hozzá LM Studio, Docker vagy külső adatbázis** — azonnal működik dobozból (de ha szeretnéd, LM Studio-val, Qdranttal és PostgreSQL-lel is kompatibilis).
+
+> [!IMPORTANT]
+> **🎮 Hardver-követelmény: Legalább 24 GB VRAM-os GPU-ra optimalizálva**
+> A PrelimutensAIWorks kifejezetten **legalább 24 GB VRAM-mal rendelkező videókártyákra** (pl. **NVIDIA RTX 3090 / RTX 4090 / RTX A5000**) és **32 GB+ rendszermemóriára** (a Qwen 4 Engram CPU/RAM offloadjához) készült. Minden segédmotor CPU/ONNX-en fut (**0 MB extra VRAM**), így a 24 GB+ VRAM 100%-ban az LLM-nek marad.
 
 ### 💡 Miért készült és mire használható?
 
@@ -90,8 +94,10 @@ git clone https://github.com/hgabor47/PrelimutensAIWorks.git
 cd PrelimutensAIWorks
 ```
 
-### 2. lépés — Interaktív 4-lépéses telepítő-varázsló
-* **Windows (PowerShell):**
+### 2. lépés — Telepítő indítása (Grafikus Varázsló vagy CLI)
+* **Windows — Grafikus Telepítő Varázsló (Ajánlott, dupla kattintás):**
+  * Kattints duplán az **`install.bat`** fájlra (vagy futtasd a **`PrelimutensAIWorks-Setup.exe`** Inno Setup telepítőt, amely a `.\installer\build_installer.ps1` paranccsal bármikor újrafordítható) a kétnyelvű „Tovább → Tovább → Kész” varázslóhoz.
+* **Windows — PowerShell CLI:**
   ```powershell
   .\install.ps1
   ```

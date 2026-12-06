@@ -1,0 +1,29 @@
+========================================================================
+  PrelimutensAIWorks — Local Agentic Coding IDE & Document Engine
+========================================================================
+
+[EN] HARDWARE REQUIREMENTS & WHAT THIS INSTALLER DOES:
+  * Optimized for GPUs with AT LEAST 24 GB VRAM (e.g., NVIDIA RTX 3090,
+    RTX 4090, RTX A5000) and 32 GB+ system RAM (for Qwen 4 Engram CPU offload).
+  * Purpose-built for:
+      - Qwen 4 35B-A3B (UD-IQ4_XS 2-part GGUF + Vision mmproj, ~33 GB)
+      - Qwen 3.8 27B (UD-IQ4_XS GGUF + Vision mmproj, ~17 GB)
+  * All auxiliary engines (Embeddings, Reranker, RapidOCR, AST, DuckDB,
+    Playwright) run on CPU/ONNX (0 MB extra VRAM).
+  * After copying the application files, the Graphical Setup Wizard will
+    launch automatically to install Python/uv dependencies, optionally
+    download llama.cpp + your chosen Qwen GGUF model (or connect to LM Studio).
+
+------------------------------------------------------------------------
+
+[HU] HARDVER-KÖVETELMÉNYEK ÉS MIT CSINÁL A TELEPÍTŐ:
+  * Legalább 24 GB VRAM-os videókártyára optimalizálva (pl. NVIDIA RTX 3090,
+    RTX 4090, RTX A5000) + 32 GB+ RAM (a Qwen 4 Engram CPU offloadhoz).
+  * Kifejezetten ezekre a lokális modellekre hangolva:
+      - Qwen 4 35B-A3B (UD-IQ4_XS 2-részes GGUF + Vision mmproj, ~33 GB)
+      - Qwen 3.8 27B (UD-IQ4_XS GGUF + Vision mmproj, ~17 GB)
+  * Minden segédmotor (Embedding, Reranker, RapidOCR, AST, DuckDB, Playwright)
+    CPU/ONNX-en fut (0 MB extra VRAM).
+  * A fájlok bemásolása után automatikusan elindul a Grafikus Telepítő Varázsló,
+    amely beállítja a Python/uv környezetet és letölti a llama.cpp-t + a
+    választott Qwen GGUF modellt (vagy beköti a meglévő LM Studio-t).

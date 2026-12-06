@@ -6,8 +6,12 @@
 
 > [!TIP]
 > **🚀 Literally "Download & Run" — Zero Cloud, Zero API Bills, Zero Docker!**
-> Run **one installer** (`.\install.ps1` on Windows or `./install.sh` on Linux): it automatically detects your GPU, downloads the matching `llama.cpp` engine + the exact tuned **Qwen 4 35B** or **Qwen 3.8 27B** GGUF model, and configures everything locally. Then run `.\start.ps1` / `./start.sh` and open **http://127.0.0.1:8765**.
+> On **Windows**, simply run the **Inno Setup installer (`PrelimutensAIWorks-Setup.exe`)** or double-click **`install.bat`** for a modern Next → Next → Finish **Graphical Setup Wizard** (or run `.\install.ps1` / `./install.sh` on Linux). It automatically detects your GPU, downloads the matching `llama.cpp` engine + the exact tuned **Qwen 4 35B** or **Qwen 3.8 27B** GGUF model, and sets up Start Menu shortcuts.
 > **No LM Studio, no Docker, no external database required** — everything works out of the box (while optionally supporting LM Studio, Qdrant, and PostgreSQL if you want them).
+
+> [!IMPORTANT]
+> **🎮 Hardware Requirement: Optimized for >= 24 GB VRAM GPUs**
+> PrelimutensAIWorks is specifically engineered for local workstations with **at least 24 GB VRAM** (e.g., **NVIDIA RTX 3090 / RTX 4090 / RTX A5000**) and **32 GB+ system RAM** (for Qwen 4's Engram CPU/RAM offload). All auxiliary engines run on CPU/ONNX (**0 MB extra VRAM**) so 100% of your 24 GB+ GPU stays dedicated to the LLM.
 
 ### 💡 Why & What Is It For?
 
@@ -90,8 +94,10 @@ git clone https://github.com/hgabor47/PrelimutensAIWorks.git
 cd PrelimutensAIWorks
 ```
 
-### Step 2 — Run the interactive 4-step installer
-* **Windows (PowerShell):**
+### Step 2 — Run the Installer (Graphical Wizard or CLI)
+* **Windows — Graphical Setup Wizard (Recommended, double-click):**
+  * Double-click **`install.bat`** (or build/run **`PrelimutensAIWorks-Setup.exe`** via `.\installer\build_installer.ps1` with Inno Setup 6) for the bilingual Next → Next → Finish GUI wizard.
+* **Windows — PowerShell CLI:**
   ```powershell
   .\install.ps1
   ```
