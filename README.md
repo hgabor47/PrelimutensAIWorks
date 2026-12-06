@@ -1,10 +1,36 @@
-# PrelimutensAIWorks
+# ⚡ PrelimutensAIWorks
 
 > **🇬🇧 English** | **[🇭🇺 Magyar (Hungarian)](README.hu.md)**
 
-**100% free, open-source, fully local Agentic Coding IDE & Multimodal Document Engine** — purpose-built and tuned specifically for **Qwen 4 35B-A3B** and **Qwen 3.8 27B** running on consumer GPUs (such as an **NVIDIA RTX 3090 24 GB VRAM** with a 20k context window).
+### Private Local AI Coding IDE & Multimodal Document Engine — *Download, Run, Done.*
 
-Every auxiliary component — **embeddings, cross-encoder reranker, RapidOCR, Tree-sitter AST, DuckDB SQL, and headless Playwright browser testing** — runs on **CPU / ONNX (0 MB extra VRAM)** so your GPU stays 100% dedicated to the LLM.
+> [!TIP]
+> **🚀 Literally "Download & Run" — Zero Cloud, Zero API Bills, Zero Docker!**
+> Run **one installer** (`.\install.ps1` on Windows or `./install.sh` on Linux): it automatically detects your GPU, downloads the matching `llama.cpp` engine + the exact tuned **Qwen 4 35B** or **Qwen 3.8 27B** GGUF model, and configures everything locally. Then run `.\start.ps1` / `./start.sh` and open **http://127.0.0.1:8765**.
+> **No LM Studio, no Docker, no external database required** — everything works out of the box (while optionally supporting LM Studio, Qdrant, and PostgreSQL if you want them).
+
+### 💡 Why & What Is It For?
+
+Most local LLMs fail on real projects because they lose track of files, hallucinate line numbers, break syntax, or loop forever inside `<think>` blocks. **PrelimutensAIWorks** turns a single local **24 GB GPU (e.g. RTX 3090)** running **Qwen 4 35B-A3B (~90 tok/s)** or **Qwen 3.8 27B** into two complete, private workstations:
+
+1. **💻 Autonomous Agentic Coding IDE** — Brainstorm ideas, plan multi-step roadmaps, write and patch real multi-file projects with Monaco Side-by-Side Diff, run automated tests (`.NET`, `Node`, `Python`, `Rust`, `Go`, `TS`, `PHP`), verify web apps in a headless browser + Qwen Vision, and get a clean handover guide.
+2. **📚 Hallucination-Free Document & Data Engine** — Drop in PDFs, Word docs, Excel/CSV spreadsheets, images, or public web URLs. Search with exact `file::section (Lstart–Lend)` citations, run real **DuckDB SQL** queries on spreadsheets, OCR scans on CPU, and summarize entire archives without ever leaving your machine.
+
+Every auxiliary engine — **embeddings, cross-encoder reranker, RapidOCR, Tree-sitter AST, DuckDB SQL, and headless Playwright** — runs on **CPU / ONNX (0 MB extra VRAM)** so 100% of your GPU stays dedicated to the LLM.
+
+---
+
+## 🖼️ Screenshots
+
+### 💻 Code IDE Mode (Running Qwen 4 35B at ~82 tok/s locally)
+*Full-width workspace with automatic background indexing, continuous history, autonomous build/test gate, and Developer Handover.*
+
+![PrelimutensAIWorks Code IDE Mode](assets/code_ide_screenshot.jpg)
+
+### 📚 Document Engine Mode (Strict Source Grounding — Zero Hallucination)
+*Hybrid search + structured Source Map table with exact file/section/line citations and explicit reporting when information is absent.*
+
+![PrelimutensAIWorks Document Engine Mode](assets/document_engine_screenshot.jpg)
 
 ---
 

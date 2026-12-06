@@ -1,10 +1,36 @@
-# PrelimutensAIWorks
+# ⚡ PrelimutensAIWorks
 
 > **[🇬🇧 English (README.md)](README.md)** | **🇭🇺 Magyar**
 
-**100% ingyenes, nyílt forráskódú, teljesen lokális Agentic Kódoló IDE és Multimodális Dokumentum Motor** — kifejezetten a lokálisan futtatott **Qwen 4 35B-A3B** és **Qwen 3.8 27B** modellek erősségeire és korlátaira hangolva (pl. **NVIDIA RTX 3090 24 GB VRAM**, 20k kontextusablak).
+### Privát, Lokális AI Kódoló IDE és Multimodális Dokumentum Motor — *Csak letöltöd és megy!*
 
-Minden segédmotor — **embedding, cross-encoder reranker, RapidOCR, Tree-sitter AST, DuckDB SQL és headless Playwright böngésző-tesztelő** — **CPU / ONNX-en fut (0 MB extra VRAM)**, így a videókártyád 100%-ban az LLM-nek marad.
+> [!TIP]
+> **🚀 Tényleg „csak letöltöd és megy” — 0 felhő, 0 API-számla, 0 Docker!**
+> Futtass **egyetlen telepítőt** (Windows-on `.\install.ps1`, Linuxon `./install.sh`): automatikusan felismeri a videókártyádat, letölti a hozzá illő `llama.cpp` motort + a pontosan behangolt **Qwen 4 35B** vagy **Qwen 3.8 27B** GGUF modellt, és mindent beállít helyben. Ezután csak `.\start.ps1` / `./start.sh`, és máris nyílik a **http://127.0.0.1:8765**.
+> **Nem kell hozzá LM Studio, Docker vagy külső adatbázis** — azonnal működik dobozból (de ha szeretnéd, LM Studio-val, Qdranttal és PostgreSQL-lel is kompatibilis).
+
+### 💡 Miért készült és mire használható?
+
+A legtöbb lokális LLM azért vérzik el valódi projekteken, mert elveszíti a fonalat a fájlok között, hallucinál, elrontja a szintaxist, vagy végtelen `<think>` körökbe ragad. A **PrelimutensAIWorks** egyetlen lokális **24 GB-os videókártyából (pl. RTX 3090)** és a **Qwen 4 35B-A3B (~90 tok/s)** vagy **Qwen 3.8 27B** modellből két teljes értékű, 100%-ban privát munkaállomást csinál:
+
+1. **💻 Autonóm Agentic Kódoló IDE** — Ötletelj, tervezz több lépéses ütemtervet, írj és javíts több fájlos projekteket Monaco Side-by-Side Diff-fel, futtass automatikus teszteket (`.NET`, `Node`, `Python`, `Rust`, `Go`, `TS`, `PHP`), ellenőrizd a webes appokat headless böngészőben + Qwen Visionnel, és kapj kész indítási útmutatót.
+2. **📚 Hallucinációmentes Dokumentum & Adat Motor** — Dobj be PDF-eket, Word fájlokat, Excel/CSV táblázatokat, képeket vagy nyilvános weboldal-linkeket. Keress pontos `fájl::fejezet (Lstart–Lend)` hivatkozásokkal, futtass valódi **DuckDB SQL** elemzéseket Excelen, OCR-ezz szkennelt oldalakat CPU-n, és foglalj össze teljes irattárakat úgy, hogy egyetlen bájt sem hagyja el a gépedet.
+
+Minden segédmotor — **embedding, cross-encoder reranker, RapidOCR, Tree-sitter AST, DuckDB SQL és headless Playwright** — **CPU / ONNX-en fut (0 MB extra VRAM)**, így a videókártyád 100%-ban az LLM-nek marad.
+
+---
+
+## 🖼️ Képernyőképek
+
+### 💻 Kód IDE mód (Qwen 4 35B helyben, ~82 tok/s sebességgel)
+*Teljes szélességű munkafelület, automatikus háttér-indexelés, folyamatos előzmény, autonóm build/teszt kapu és Fejlesztői Utógondozás.*
+
+![PrelimutensAIWorks Kód IDE mód](assets/code_ide_screenshot.jpg)
+
+### 📚 Dokumentum Motor mód (Szigorú forrás-hűség — 0 hallucináció)
+*Hibrid keresés + strukturált Találati Térkép pontos fájl/fejezet/sorszám hivatkozásokkal, és egyértelmű jelzéssel, ha egy információ nem szerepel az anyagokban.*
+
+![PrelimutensAIWorks Dokumentum Motor mód](assets/document_engine_screenshot.jpg)
 
 ---
 
