@@ -140,17 +140,13 @@ A telepítő felismeri a rendszert, a GPU-t (`nvidia-smi` / Vulkan / CPU), a VRA
 
 ## ▶️ Indítás
 
-* **Windows (PowerShell):**
-  ```powershell
-  .\start.ps1
-  ```
-* **Linux (Bash):**
+* **Windows (Önálló Desktop Alkalmazás):** Kattints duplán a **`start.bat`** fájlra (vagy a Start menü / Asztali ikonra) — közvetlenül **saját, natív Windows ablakban (`pywebview` / WebView2)** indul el saját bagoly ikonnal, böngészőfülek és fekete CMD ablak nélkül, natív mappa-tallózóval, és bezáráskor automatikusan leállítja a szervert és a `llama-server`-t is.
+* **Linux / Headless Szerver (pl. távoli A100 SSH-n):**
   ```bash
-  ./start.sh
+  ./start.sh --headless   # vagy: ./start.sh --web
   ```
 
-Nyisd meg böngészőben a **http://127.0.0.1:8765** címet.
-*(Menedzselt módban a `start.ps1` / `start.sh` automatikusan elindítja a `llama-server`-t a `8080`-as porton, megvárja a VRAM betöltését, és `Ctrl+C`-re mindkét folyamatot tisztán leállítja.)*
+*(Menedzselt módban az indító automatikusan elindítja a `llama-server`-t a `8080`-as porton, megvárja a VRAM betöltését, és ablakbezáráskor / `Ctrl+C`-re mindkét folyamatot tisztán leállítja.)*
 
 ### Ajánlott LM Studio beállítások (Qwen 4 35B-A3B, RTX 3090 24 GB)
 Ha a menedzselt `llama-server` helyett **LM Studio**-ból használod:

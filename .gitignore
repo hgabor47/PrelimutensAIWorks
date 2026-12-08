@@ -32,6 +32,7 @@ models/
 # Vector / SQLite / DuckDB index databases & runtime state
 .qwen_ide_index/
 **/.qwen_ide_index/
+.qwen_ide_webview/
 _web_cache/
 **/_web_cache/
 *.usearch

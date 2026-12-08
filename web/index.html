@@ -689,7 +689,10 @@
       </div>
       <div class="field">
         <label data-i18n="cfg_workspace">Project / Archive Workspace Directory (absolute path)</label>
-        <input id="cfg-ws" type="text" />
+        <div style="display:flex; gap:6px;">
+          <input id="cfg-ws" type="text" style="flex:1;" />
+          <button id="btn-browse-ws" type="button" onclick="browseWorkspaceFolder()" title="Browse folder" style="display:none; padding:6px 10px;">📁</button>
+        </div>
       </div>
       <div class="field">
         <label data-i18n="cfg_storage_profile">Storage Profile (3 supported modes)</label>
@@ -1925,10 +1928,23 @@
       }
     }
 
+    async function browseWorkspaceFolder() {
+      try {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_workspace_folder) {
+          const picked = await window.pywebview.api.pick_workspace_folder();
+          if (picked) document.getElementById('cfg-ws').value = picked;
+        }
+      } catch (e) { console.warn('Folder picker error:', e); }
+    }
+
     function openSettings() {
       document.getElementById('cfg-url').value = currentConfig.llm_base_url || '';
       document.getElementById('cfg-model').value = currentConfig.llm_model || '';
       document.getElementById('cfg-ws').value = currentConfig.workspace_dir || '';
+      const browseBtn = document.getElementById('btn-browse-ws');
+      if (browseBtn) {
+        browseBtn.style.display = (window.pywebview && window.pywebview.api) ? 'inline-block' : 'none';
+      }
       const db = currentConfig.db_backend || 'sqlite';
       const vb = currentConfig.vector_backend || 'usearch';
       let prof = 'local';

@@ -140,17 +140,13 @@ The wizard detects your OS, GPU (`nvidia-smi` / Vulkan / CPU), VRAM, and free di
 
 ## ▶️ Running PrelimutensAIWorks
 
-* **Windows (PowerShell):**
-  ```powershell
-  .\start.ps1
-  ```
-* **Linux (Bash):**
+* **Windows (Standalone Desktop App):** Double-click **`start.bat`** (or use the Start Menu / Desktop shortcut) — launches directly in a **native desktop window (`pywebview` / WebView2)** with its own owl icon, zero browser tabs, zero CMD console, native folder picker, and clean auto-shutdown on close.
+* **Linux / Headless Server (e.g. remote A100 via SSH):**
   ```bash
-  ./start.sh
+  ./start.sh --headless   # or: ./start.sh --web
   ```
 
-Open **http://127.0.0.1:8765** in your browser.
-*(In managed mode, `start.ps1` / `start.sh` automatically launches `llama-server` on port `8080`, waits for VRAM loading, and cleanly shuts down both processes on `Ctrl+C`.)*
+*(In managed mode, the launcher automatically starts `llama-server` on port `8080`, waits for VRAM loading, and cleanly shuts down both processes when you close the window or press `Ctrl+C`.)*
 
 ### Recommended LM Studio Settings (Qwen 4 35B-A3B on RTX 3090 24 GB)
 If you prefer running the model in **LM Studio** instead of managed `llama-server`:

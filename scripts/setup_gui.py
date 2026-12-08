@@ -641,12 +641,12 @@ class SetupWizardApp(tk.Tk):
             start_bat = PROJECT_ROOT / "start.bat"
             if os.name == "nt" and start_bat.exists():
                 subprocess.Popen(
-                    ["cmd", "/c", "start", "", str(start_bat)],
+                    ["cmd", "/c", str(start_bat)],
                     cwd=str(PROJECT_ROOT),
+                    creationflags=0x08000000,
                 )
             else:
                 subprocess.Popen([sys.executable, str(PROJECT_ROOT / "scripts" / "launcher.py")], cwd=str(PROJECT_ROOT))
-            webbrowser.open("http://127.0.0.1:8765")
         except Exception as exc:
             messagebox.showerror("Launch Error", str(exc))
         self.destroy()
