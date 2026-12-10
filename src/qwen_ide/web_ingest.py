@@ -19,6 +19,14 @@ USER_AGENT = "PrelimutensAIWorks/0.1 (+https://github.com/prelimutens/Prelimuten
 
 # Matches http:// or https:// URLs, including Wikipedia-style parentheses like Mercenary_(video_game)
 _URL_CANDIDATE_RE = re.compile(r"https?://[^\s<>\"'{}|\\^`]+", re.IGNORECASE)
+# Matches bare domains without scheme (e.g. index.hu, telex.hu/belfold, github.com/foo/bar)
+# Restricted to common public web TLDs so code filenames (index.html, core.mjs, app.py) are NEVER matched!
+_BARE_DOMAIN_RE = re.compile(
+    r"(?<![A-Za-z0-9_@/.\\-])"
+    r"((?:[a-zA-Z0-9-]+\.)+(?:hu|com|org|net|eu|gov|edu|io|ai|dev|news|info|uk|de|fr|at|sk|ro|pl|cz|co|tv|gg|me|app|cloud|tech))"
+    r"(?:/[^\s<>\"'{}|\\^`]*)?",
+    re.IGNORECASE,
+)
 _TRAILING_PUNCT = ".,;:!?\"'<>[]{}"
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -67,11 +75,17 @@ def _strip_trailing_punctuation(raw: str) -> str:
 
 
 def extract_urls(text: str, max_urls: int = 3) -> list[str]:
-    """Extract unique public HTTP(S) URLs from user text in order of appearance."""
+    """
+    Extract unique public HTTP(S) URLs from user text in order of appearance.
+    Also detects bare web domains without scheme (e.g. `index.hu`, `telex.hu/belfold`)
+    while strictly ignoring code filenames (`index.html`, `core.mjs`, `app.py`) and emails.
+    """
     if not text:
         return []
     found: list[str] = []
     seen: set[str] = set()
+
+    # 1. Explicit http:// or https:// URLs
     for match in _URL_CANDIDATE_RE.finditer(text):
         cleaned = _strip_trailing_punctuation(match.group(0))
         if not cleaned or cleaned in seen:
@@ -80,6 +94,21 @@ def extract_urls(text: str, max_urls: int = 3) -> list[str]:
         if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
             seen.add(cleaned)
             found.append(cleaned)
+            if len(found) >= max_urls:
+                return found
+
+    # 2. Bare domains (e.g. "index.hu", "en.wikipedia.org/wiki/Asteroids")
+    for match in _BARE_DOMAIN_RE.finditer(text):
+        raw = _strip_trailing_punctuation(match.group(0))
+        if not raw:
+            continue
+        # Skip if this bare domain is already part of an explicit URL found above
+        if any(raw.lower() in u.lower() for u in found):
+            continue
+        candidate = f"https://{raw}"
+        if candidate not in seen:
+            seen.add(candidate)
+            found.append(candidate)
             if len(found) >= max_urls:
                 break
     return found

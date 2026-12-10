@@ -4,6 +4,7 @@ import asyncio
 import inspect
 from pathlib import Path
 import platform
+import re
 from typing import Any, AsyncIterator
 
 from pydantic import BaseModel, Field
@@ -154,6 +155,10 @@ class UnifiedRoute(BaseModel):
         description="One of: 'chat' (general conversation, Q&A, no workspace files needed), 'code' (programming, software design, creating/editing/debugging code or apps), 'doc' (searching, summarizing, counting, or SQL-querying workspace documents/PDFs/Word/Excel/web articles)",
     )
     reason: str = Field(default="", description="Short 1-sentence reason for the routing decision")
+    fetch_urls: list[str] = Field(
+        default_factory=list,
+        description="Optional 0 to 2 well-known public https:// URLs to fetch live ONLY if the user explicitly asks for current/live content from a specific named website without writing its domain (e.g. 'Telex címlap' -> ['https://telex.hu']). Otherwise empty list [].",
+    )
 
 
 class CodeIntent(BaseModel):
@@ -2099,8 +2104,11 @@ class OpusOrchestrator:
                         "cached": w_res.cached,
                         "rendered_by_browser": w_res.rendered_by_browser,
                     }
-                    # Replace raw URL with its human title and attach extracted page content directly
+                    # Replace raw URL (with or without scheme) with its human title and attach extracted page content
+                    bare_url = re.sub(r"^https?://", "", url, flags=re.IGNORECASE)
                     effective_message = effective_message.replace(url, f'"{w_res.title}" ({w_res.rel_path})')
+                    if bare_url and bare_url in effective_message:
+                        effective_message = effective_message.replace(bare_url, f'"{w_res.title}" ({w_res.rel_path})')
                     page_md = (w_res.markdown or "").strip()
                     if page_md:
                         web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
@@ -2154,6 +2162,49 @@ class OpusOrchestrator:
                 if cand in ("chat", "code", "doc"):
                     target = cand
                 reason = routed.reason or ""
+
+                # If user named a well-known site without typing its domain (e.g. "Telexen mi a hír?"), fetch router-suggested URL(s)
+                if not detected_urls and routed.fetch_urls:
+                    extra_urls = [u for u in routed.fetch_urls[:2] if isinstance(u, str) and u.startswith(("http://", "https://"))]
+                    for u in extra_urls:
+                        yield {
+                            "type": "phase",
+                            "phase": "web_ingest",
+                            "message": _t(
+                                lang,
+                                f"🌐 Fetching live web page (browser JS-capable): {u}",
+                                f"🌐 Élő weboldal letöltése (böngészős JS támogatással): {u}",
+                            ),
+                        }
+                        try:
+                            w_res = await asyncio.to_thread(
+                                ingest_url_into_workspace,
+                                u,
+                                self.settings.workspace_dir,
+                                self.store,
+                            )
+                            yield {
+                                "type": "web_ingested",
+                                "url": w_res.url,
+                                "path": w_res.rel_path,
+                                "title": w_res.title,
+                                "chars": w_res.chars,
+                                "cached": w_res.cached,
+                                "rendered_by_browser": w_res.rendered_by_browser,
+                            }
+                            page_md = (w_res.markdown or "").strip()
+                            if page_md:
+                                web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
+                        except Exception as exc:
+                            yield {"type": "web_ingest_error", "url": u, "message": str(exc)}
+                    if web_blocks:
+                        combined_web = "\n\n---\n\n".join(web_blocks)[:14000]
+                        self._last_web_context[message.strip()] = combined_web[:6000]
+                        effective_message = (
+                            f"{effective_message}\n\n"
+                            "## Fetched Web Page Content (use this extracted text directly to answer)\n"
+                            f"{combined_web}"
+                        )
             except Exception:
                 # Deterministic fallback if router fails
                 if web_blocks:

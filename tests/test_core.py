@@ -1248,3 +1248,7 @@ def test_web_ingest_js_shell_detection_and_browser_fallback(monkeypatch):
     assert res.rendered_by_browser is True
     assert "Client-side rendered documentation" in res.markdown
     assert "(Headless Browser)" in res.markdown
+
+    # Bare domain extraction without http(s):// — must NOT match code filenames or emails
+    bare = web_ingest.extract_urls("Az index.hu oldalon és a telex.hu/belfold oldalon mi a hír? (src/core.mjs, index.html, a@b.com)")
+    assert bare == ["https://index.hu", "https://telex.hu/belfold"]
