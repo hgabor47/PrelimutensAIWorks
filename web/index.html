@@ -1619,7 +1619,7 @@
         ? {
             message: input,
             active_file: activeFile,
-            active_code: (activeFile && monacoEditor) ? monacoEditor.getValue() : null,
+            active_code: (activeFile && editor) ? editor.getValue() : null,
             history: compactHistory,
             bypass_cache: !!bypassCache,
             lang: currentLang,
@@ -1634,7 +1634,7 @@
             plan_path: milestoneOpts ? milestoneOpts.plan_path : null,
             milestone_id: milestoneOpts ? milestoneOpts.milestone_id : null,
             lang: currentLang
-          };
+          });
 
       try {
         const resp = await fetch(endpoint, {
