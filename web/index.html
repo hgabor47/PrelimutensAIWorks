@@ -2002,7 +2002,7 @@
           appendSuggestionChips(data.suggestions);
         } else if (data.status === 'refined' && data.refinement) {
           footer.innerHTML = `<div style="color:#fbbf24; font-weight:700; margin-bottom:6px;">${escapeHtml(t('refine_title'))} <span style="opacity:0.8; font-weight:400;">(${sec}s)</span></div>`
-            + `<div class="md-content" style="color:var(--text);">${renderMarkdown(data.refinement)}</div>`
+            + `<div class="md-content" style="color:var(--text);">${renderMarkdownHtml(data.refinement)}</div>`
             + thinkingHtml(data.thinking);
           appendSuggestionChips(data.suggestions);
           if (docHistory.length > 0) {
@@ -2012,8 +2012,9 @@
         } else {
           footer.remove();
         }
-      } catch (_) {
+      } catch (err) {
         cleanupTimer();
+        if (!ctrl.signal.aborted) console.warn('Background refine error:', err);
         footer.remove();
       } finally {
         cleanupTimer();
