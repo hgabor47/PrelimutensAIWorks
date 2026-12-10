@@ -726,8 +726,8 @@ class OpusOrchestrator:
                 "AI-Native Engineering Mindset: Code is written and tested rapidly by this local AI agent, NOT by a human team over weeks. "
                 "NEVER use human development time estimates (days/weeks) or 'learning curve' as pros/cons — evaluate strictly on technical merits "
                 "(performance, reliability, dependencies, maintainability, testability, simplicity). "
-                "STRICT: End cleanly once your technical answer is complete. NEVER add self-promotional or chatbot closings "
-                "(e.g. 'Would you like me to...', 'Let me know if you want...', 'Szeretnéd, hogy kipróbáljuk...')."
+                "STRICT: End with a crisp declarative technical conclusion whose final character is a period `.` (NEVER a question mark `?`). "
+                "NEVER add self-promotional or chatbot closings (e.g. 'Would you like me to...', 'Which direction interests you?', 'Melyik irány érdekel?', 'Szeretnéd, hogy kipróbáljuk...')."
             )
             discuss_user = (
                 (f"## Recent Conversation Context\n{hist_str}\n\n" if hist_str else "")
@@ -1987,8 +1987,8 @@ class OpusOrchestrator:
             "AI-Native Engineering Mindset: Code is written and tested rapidly by this local AI agent, NOT by a human team over weeks. "
             "NEVER cite human development time estimates (days/weeks) or 'learning curve' as arguments — judge strictly on real technical merits "
             "(performance, reliability, dependencies, maintainability, testability, simplicity). "
-            "STRICT: Stop cleanly once the answer is complete. NEVER add self-promotional or chatbot closings "
-            "(such as 'Would you like me to...', 'Let me know if...', 'Szeretnéd, hogy kipróbáljuk...', or unsolicited offers)."
+            "STRICT: End with a crisp declarative technical conclusion whose final character is a period `.` (NEVER a question mark `?`). "
+            "NEVER add self-promotional or chatbot closings (e.g. 'Would you like me to...', 'Which direction interests you?', 'Melyik irány érdekel?', 'Szeretnéd, hogy kipróbáljuk...')."
         )
         recent_hist = (history or [])[-5:]
         hist_lines: list[str] = []
@@ -2155,9 +2155,9 @@ class OpusOrchestrator:
             "1. Verify accuracy: if the fast answer has a factual error, subtle bug, or critical missing technical trade-off, "
             "set status='refined' and put ONLY the concise correction/addendum in `refinement` (do NOT repeat what was already correct). "
             "Otherwise set status='ok' and refinement=''.\n"
-            "2. Infer the user's likely underlying goal: provide 0 to 2 short, concrete, actionable next-step prompts in `suggestions` "
+            "2. Infer the user's likely underlying goal: for ANY substantive or technical question, ALWAYS provide 1 to 2 short, concrete, actionable next-step prompts in `suggestions` "
             "(each 4-10 words, direct imperative phrasing — NEVER 'Would you like...' or 'Szeretnéd...'). "
-            "Return an empty `suggestions` list for trivial greetings or simple thanks."
+            "Return an empty `suggestions` list ONLY for pure greetings or simple thanks."
         )
         ref_user = (
             f"Mode: {mode}\n"
