@@ -1252,3 +1252,26 @@ def test_web_ingest_js_shell_detection_and_browser_fallback(monkeypatch):
     # Bare domain extraction without http(s):// — must NOT match code filenames or emails
     bare = web_ingest.extract_urls("Az index.hu oldalon és a telex.hu/belfold oldalon mi a hír? (src/core.mjs, index.html, a@b.com)")
     assert bare == ["https://index.hu", "https://telex.hu/belfold"]
+
+
+def test_env_profile_hidden_cache_and_live_time(tmp_path: Path):
+    from qwen_ide.env_context import (
+        ENV_PROFILE_FILENAME,
+        format_live_time_line,
+        format_static_env_block,
+        load_or_refresh_env_profile,
+    )
+
+    idx_dir = tmp_path / ".qwen_ide_index"
+    prof = load_or_refresh_env_profile(idx_dir, tmp_path)
+    assert (idx_dir / ENV_PROFILE_FILENAME).exists()
+    assert prof["hostname"]
+    assert prof["workspace_dir"] == str(tmp_path.resolve())
+
+    block = format_static_env_block(prof)
+    assert "## Local Environment" in block
+    assert prof["hostname"] in block
+    assert str(tmp_path.resolve()) in block
+
+    time_line = format_live_time_line()
+    assert "Current local date & time:" in time_line

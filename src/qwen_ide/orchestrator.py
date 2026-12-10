@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 
 from qwen_ide.ast_parser import parse_code_file
 from qwen_ide.config import Settings
+from qwen_ide.env_context import (
+    format_live_time_line,
+    format_static_env_block,
+    load_or_refresh_env_profile,
+)
 from qwen_ide.hybrid_store import HybridStore, SearchHit
 from qwen_ide.llm_client import LLMResponse, LocalLLMClient
 from qwen_ide.memo_store import append_memo_entry
@@ -287,6 +292,7 @@ class OpusOrchestrator:
         self.store = store
         self.llm = llm
         self.state = StateMemory(settings.state_file, max_tokens=settings.state_memory_budget_tokens)
+        self.env_profile = load_or_refresh_env_profile(settings.index_dir, settings.workspace_dir)
         self._last_web_context: dict[str, str] = {}  # maps raw question -> fetched web content for System-2 grounding
 
     def _build_static_prefix(self, mode: str, focus_files: list[str] | None = None) -> str:
@@ -299,18 +305,13 @@ class OpusOrchestrator:
             world_map = self.store.get_repo_map_text(focus_files=focus_files)
 
         state_text = self.state.read()
-        ws_abs = str(self.settings.workspace_dir.resolve())
-        os_name = platform.system()
+        env_block = format_static_env_block(self.env_profile)
         return (
             "You are a precision software architect and senior engineer operating inside a "
             "strictly structured local IDE pipeline. Follow the exact output format requested "
             "in the user message. Never fabricate file paths, symbols, or facts not grounded "
             "in the provided map or context.\n\n"
-            "## Local Environment\n"
-            f"- OS: {os_name}\n"
-            f"- Workspace Root (absolute path): `{ws_abs}`\n"
-            f"- All relative project/document paths are inside `{ws_abs}`. "
-            f"When giving shell commands or file locations, use the exact path above and commands appropriate for {os_name}.\n\n"
+            f"{env_block}\n\n"
             f"{world_map}\n\n"
             f"{state_text}"
         )
@@ -749,7 +750,8 @@ class OpusOrchestrator:
                 "NEVER add self-promotional or chatbot closings (e.g. 'Would you like me to...', 'Which direction interests you?', 'Melyik irány érdekel?', 'Szeretnéd, hogy kipróbáljuk...')."
             )
             discuss_user = (
-                (f"## Recent Conversation Context\n{hist_str}\n\n" if hist_str else "")
+                f"[{format_live_time_line()}]\n\n"
+                + (f"## Recent Conversation Context\n{hist_str}\n\n" if hist_str else "")
                 + f"## Retrieved Workspace Notes, Web Cache & Code\n{retrieved_str}\n\n"
                 + f"## Current Architecture State\n{self.state.read()}\n\n"
                 + f"## User Message\n{task}\n"
@@ -1997,12 +1999,11 @@ class OpusOrchestrator:
             "message": _t(lang, "💬 Fast Chat (instant response)...", "💬 Gyors beszélgetés (azonnali válasz)..."),
         }
         out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
-        ws_abs = str(self.settings.workspace_dir.resolve())
-        os_name = platform.system()
+        env_block = format_static_env_block(self.env_profile)
         chat_sys = (
             "You are PrelimutensAIWorks, a sharp, direct local AI assistant and senior engineer. "
-            f"Respond clearly, concisely, and strictly in {out_lang_name} (or match the user's language). "
-            f"Local environment: OS={os_name}, Workspace=`{ws_abs}`. "
+            f"Respond clearly, concisely, and strictly in {out_lang_name} (or match the user's language).\n\n"
+            f"{env_block}\n\n"
             "AI-Native Engineering Mindset: Code is written and tested rapidly by this local AI agent, NOT by a human team over weeks. "
             "NEVER cite human development time estimates (days/weeks) or 'learning curve' as arguments — judge strictly on real technical merits "
             "(performance, reliability, dependencies, maintainability, testability, simplicity). "
@@ -2017,8 +2018,10 @@ class OpusOrchestrator:
             if q:
                 hist_lines.append(f"User: {q}\nAssistant: {s}")
         chat_user = (
-            ("## Recent Conversation\n" + "\n\n".join(hist_lines) + "\n\n") if hist_lines else ""
-        ) + f"## User Message\n{message}"
+            f"[{format_live_time_line()}]\n\n"
+            + (("## Recent Conversation\n" + "\n\n".join(hist_lines) + "\n\n") if hist_lines else "")
+            + f"## User Message\n{message}"
+        )
 
         chunks: list[str] = []
         stream_res: LLMResponse | None = None
@@ -2286,6 +2289,7 @@ class OpusOrchestrator:
             else ""
         )
         ref_user = (
+            f"[{format_live_time_line()}]\n"
             f"Mode: {mode}\n"
             f"## User Question\n{question[:1500]}\n\n"
             f"## Fast Initial Answer\n{initial_answer[:4000]}"
