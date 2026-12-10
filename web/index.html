@@ -402,6 +402,50 @@
       margin: 8px 0;
     }
     .md-view pre code { background: transparent; padding: 0; color: #e2e8f0; }
+    .md-view pre.shell-pre { position: relative; padding-right: 98px; }
+    .shell-run-btn {
+      position: absolute;
+      top: 7px;
+      right: 8px;
+      padding: 3px 9px;
+      border-radius: 5px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .shell-run-btn:hover { background: rgba(56, 189, 248, 0.28); border-color: #38bdf8; color: #e0f2fe; }
+    .shell-run-btn.ok { border-color: rgba(52, 211, 153, 0.55); background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+    .shell-run-btn.err { border-color: rgba(248, 113, 113, 0.55); background: rgba(248, 113, 113, 0.18); color: #fca5a5; }
+    .shell-inline-cmd {
+      cursor: pointer;
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      background: rgba(56, 189, 248, 0.12) !important;
+      color: #7dd3fc !important;
+      padding: 1px 6px !important;
+      border-radius: 4px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .shell-inline-cmd::before { content: "▶ "; font-size: 10px; opacity: 0.85; }
+    .shell-inline-cmd:hover { background: rgba(56, 189, 248, 0.26) !important; border-color: #38bdf8; }
+    .shell-out-box {
+      margin: 6px 0 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #090c12;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #cbd5e1;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .shell-out-box.err { border-color: rgba(248, 113, 113, 0.45); color: #fca5a5; }
     .md-view blockquote {
       margin: 8px 0;
       padding: 6px 12px;
@@ -1202,6 +1246,107 @@
         .replace(/\n/g, '<br/>');
     }
 
+    const _SHELL_CMD_START_RE = /^(?:start-process|start|saps|invoke-item|ii|explorer(?:\.exe)?|get-[a-z0-9]+|test-[a-z0-9]+|ipconfig(?:\.exe)?|netstat(?:\.exe)?|tasklist(?:\.exe)?|systeminfo(?:\.exe)?|nvidia-smi(?:\.exe)?|whoami(?:\.exe)?|hostname(?:\.exe)?|ping(?:\.exe)?|nslookup(?:\.exe)?|tracert(?:\.exe)?|where\.exe|driverquery(?:\.exe)?|dir|ls|gci|pwd|tree)(?:\s|$)/i;
+
+    function extractRunnableShellCommand(rawText) {
+      const lines = String(rawText || '').split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(l => l && !l.startsWith('#') && !/^rem\s/i.test(l))
+        .map(l => l.replace(/^(?:PS\s+[^>]*>|>\s*)/i, '').trim())
+        .filter(Boolean);
+      if (!lines.length || lines.length > 4) return '';
+      if (!_SHELL_CMD_START_RE.test(lines[0])) return '';
+      return lines.join('; ');
+    }
+
+    async function executeShellFromUi(command, triggerEl, anchorEl) {
+      if (!command) return;
+      const origText = triggerEl ? triggerEl.textContent : '';
+      if (triggerEl && triggerEl.tagName === 'BUTTON') {
+        triggerEl.disabled = true;
+        triggerEl.classList.remove('ok', 'err');
+        triggerEl.textContent = t('shell_running');
+      }
+      try {
+        const resp = await fetch('/api/shell/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command }),
+        });
+        const data = await resp.json();
+        const outText = data.blocked_reason
+          ? `⛔ ${data.blocked_reason}`
+          : [data.stdout, data.stderr].filter(Boolean).join('\n').trim();
+
+        if (triggerEl && triggerEl.tagName === 'BUTTON') {
+          triggerEl.classList.add(data.ok ? 'ok' : 'err');
+          triggerEl.textContent = data.ok ? (data.launched ? t('shell_opened') : t('shell_done')) : '✕ Error';
+          setTimeout(() => {
+            triggerEl.disabled = false;
+            triggerEl.classList.remove('ok', 'err');
+            triggerEl.textContent = origText || t('btn_run_shell');
+          }, 2400);
+        }
+
+        if (anchorEl && (outText || !data.ok)) {
+          let box = anchorEl.nextElementSibling;
+          if (!box || !box.classList.contains('shell-out-box')) {
+            box = document.createElement('div');
+            box.className = 'shell-out-box';
+            anchorEl.insertAdjacentElement('afterend', box);
+          }
+          box.className = 'shell-out-box' + (data.ok ? '' : ' err');
+          box.textContent = outText || (data.ok ? t('shell_done') : `Exit code: ${data.returncode}`);
+        }
+      } catch (err) {
+        if (triggerEl && triggerEl.tagName === 'BUTTON') {
+          triggerEl.classList.add('err');
+          triggerEl.textContent = '✕ Error';
+          setTimeout(() => {
+            triggerEl.disabled = false;
+            triggerEl.classList.remove('err');
+            triggerEl.textContent = origText || t('btn_run_shell');
+          }, 2400);
+        }
+      }
+    }
+
+    function enhanceShellCommands(containerEl) {
+      if (!containerEl) return;
+      // 1. Fenced code blocks (<pre><code>...</code></pre>)
+      containerEl.querySelectorAll('pre').forEach(pre => {
+        if (pre.dataset.shellBound) return;
+        const codeEl = pre.querySelector('code');
+        const cmd = extractRunnableShellCommand(codeEl ? codeEl.textContent : pre.textContent);
+        if (!cmd) return;
+        pre.dataset.shellBound = '1';
+        pre.classList.add('shell-pre');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shell-run-btn';
+        btn.textContent = t('btn_run_shell');
+        btn.title = t('shell_run_tip');
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          executeShellFromUi(cmd, btn, pre);
+        };
+        pre.appendChild(btn);
+      });
+      // 2. Inline code spans (`start C:\...\countdown.html`, `Get-PSDrive`, etc.)
+      containerEl.querySelectorAll('code').forEach(code => {
+        if (code.closest('pre') || code.dataset.shellBound) return;
+        const cmd = extractRunnableShellCommand(code.textContent);
+        if (!cmd) return;
+        code.dataset.shellBound = '1';
+        code.classList.add('shell-inline-cmd');
+        code.title = t('shell_run_tip');
+        code.onclick = (e) => {
+          e.stopPropagation();
+          executeShellFromUi(cmd, code, code.closest('p, li, div') || code);
+        };
+      });
+    }
+
     function createAnswerCard(title, initialText = '') {
       const tl = document.getElementById('timeline');
       const div = document.createElement('div');
@@ -1233,6 +1378,7 @@
         preEl.textContent = div._rawText;
         if (div._viewMode === 'preview') {
           mdEl.innerHTML = renderMarkdownHtml(div._rawText);
+          enhanceShellCommands(mdEl);
         }
       };
 
@@ -1242,6 +1388,7 @@
         btnSrc.className = m === 'source' ? 'active' : '';
         if (m === 'preview') {
           mdEl.innerHTML = renderMarkdownHtml(div._rawText);
+          enhanceShellCommands(mdEl);
           mdEl.style.display = 'block';
           preEl.style.display = 'none';
         } else {
@@ -2080,6 +2227,7 @@
       setTimeout(() => {
         if (!mdEl.isConnected || cardEl._viewMode !== 'preview') return;
         mdEl.innerHTML = renderMarkdownHtml(cardEl._rawText);
+        enhanceShellCommands(mdEl);
       }, 3700);
 
       return matchedItems.length;

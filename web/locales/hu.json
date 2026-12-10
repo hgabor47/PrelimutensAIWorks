@@ -145,5 +145,10 @@
   "route_chat": "💬 Auto → Gyors beszélgetés",
   "route_code": "💻 Auto → Kód IDE",
   "route_doc": "📚 Auto → Dokumentum Motor",
-  "route_shell": "🖥️ Auto → PowerShell"
+  "route_shell": "🖥️ Auto → PowerShell",
+  "btn_run_shell": "▶ Futtatás",
+  "shell_running": "⏳ Fut...",
+  "shell_opened": "✓ Megnyitva",
+  "shell_done": "✓ Kész",
+  "shell_run_tip": "Kattints a futtatáshoz PowerShell-lel"
 }

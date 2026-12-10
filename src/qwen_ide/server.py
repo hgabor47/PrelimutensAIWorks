@@ -660,6 +660,32 @@ async def refine_answer_api(req: RefineRequest) -> dict[str, Any]:
     )
 
 
+class ShellRunRequest(BaseModel):
+    command: str
+
+
+@app.post("/api/shell/run")
+async def run_shell_command_api(req: ShellRunRequest) -> dict[str, Any]:
+    """Execute a safe read-only PowerShell command or local `Start-Process` launch clicked in chat."""
+    from qwen_ide.shell_runner import run_safe_powershell
+
+    res = await asyncio.to_thread(
+        run_safe_powershell,
+        req.command,
+        runtime.settings.workspace_dir.resolve(),
+    )
+    return {
+        "ok": res.ok,
+        "command": res.command,
+        "returncode": res.returncode,
+        "stdout": res.stdout,
+        "stderr": res.stderr,
+        "blocked_reason": res.blocked_reason,
+        "elapsed_ms": res.elapsed_ms,
+        "launched": res.launched,
+    }
+
+
 # ==============================================================================
 # OpenAI-Compatible API (/v1/models, /v1/chat/completions)
 # ==============================================================================

@@ -145,5 +145,10 @@
   "route_chat": "💬 Auto → Fast Chat",
   "route_code": "💻 Auto → Code IDE",
   "route_doc": "📚 Auto → Document Engine",
-  "route_shell": "🖥️ Auto → PowerShell"
+  "route_shell": "🖥️ Auto → PowerShell",
+  "btn_run_shell": "▶ Run",
+  "shell_running": "⏳ Running...",
+  "shell_opened": "✓ Opened",
+  "shell_done": "✓ Done",
+  "shell_run_tip": "Click to run via PowerShell"
 }

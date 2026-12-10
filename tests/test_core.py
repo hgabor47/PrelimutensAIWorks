@@ -1541,3 +1541,26 @@ async def test_unified_router_shell_branch(tmp_path: Path, monkeypatch):
     assert done_ev["mode"] == "shell"
     assert done_ev["can_refine"] is False
     assert "142,5 GB" in done_ev["answer"]
+
+
+def test_api_shell_run_endpoint():
+    import os
+    from fastapi.testclient import TestClient
+    from qwen_ide.server import app
+
+    client = TestClient(app)
+    # Blocked destructive command must be rejected cleanly with blocked_reason
+    r_blk = client.post("/api/shell/run", json={"command": "Remove-Item C:\\nonexistent.txt"})
+    assert r_blk.status_code == 200
+    d_blk = r_blk.json()
+    assert d_blk["ok"] is False
+    assert d_blk["blocked_reason"]
+
+    # Safe read-only PowerShell command succeeds on Windows
+    if os.name == "nt":
+        r_ok = client.post("/api/shell/run", json={"command": "Get-Date -Format 'yyyy-MM-dd'"})
+        assert r_ok.status_code == 200
+        d_ok = r_ok.json()
+        assert d_ok["ok"] is True
+        assert d_ok["returncode"] == 0
+        assert len(d_ok["stdout"]) >= 10
