@@ -1722,6 +1722,7 @@
       }
 
       cancelBackgroundRefine();
+      document.querySelectorAll('.refine-chips').forEach(el => el.remove());
       const useAuto = (currentMode === 'auto' && !milestoneOpts);
       const endpoint = useAuto
         ? '/api/run/auto'
