@@ -640,8 +640,8 @@ def test_web_ingest_url_extraction_and_ssrf():
 def test_web_ingest_html_to_markdown_and_slug():
     from qwen_ide.web_ingest import html_to_clean_markdown, slugify_url
 
-    slug = slugify_url("https://en.wikipedia.org/wiki/Mercenary_(video_game)")
-    assert slug.startswith("en_wikipedia_org__wiki_Mercenary_video_game_")
+    slug = slugify_url("https://en.wikipedia.org/wiki/Mercenary_(video_game)", date_str="2026-12-10")
+    assert slug.startswith("2026-12-10__en_wikipedia_org__wiki_Mercenary_video_game_")
     assert slug.endswith(".md")
 
     sample_html = """

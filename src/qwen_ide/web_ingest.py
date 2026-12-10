@@ -140,8 +140,8 @@ def validate_public_url(url: str) -> str:
     return u
 
 
-def slugify_url(url: str) -> str:
-    """Create a deterministic, filesystem-safe .md filename for a URL."""
+def slugify_url(url: str, date_str: str | None = None) -> str:
+    """Create a deterministic, date-stamped, filesystem-safe .md filename for a URL."""
     parsed = urlparse(url)
     host = re.sub(r"[^a-zA-Z0-9]+", "_", parsed.netloc.lower()).strip("_")
     path_raw = unquote(parsed.path or "").strip("/")
@@ -149,8 +149,9 @@ def slugify_url(url: str) -> str:
     if not path_slug:
         path_slug = "index"
     digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
-    combined = f"{host}__{path_slug}"[:72].rstrip("_")
-    return f"{combined}_{digest}.md"
+    day = date_str or datetime.now().strftime("%Y-%m-%d")
+    combined = f"{host}__{path_slug}"[:60].rstrip("_")
+    return f"{day}__{combined}_{digest}.md"
 
 
 def _extract_html_title(raw_html: str) -> str:
@@ -359,10 +360,11 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "a
     if not body or len(body.strip()) < 40:
         raise ValueError("Could not extract readable text from the page (it may require login or anti-bot verification).")
 
+    today_str = datetime.now().strftime("%Y-%m-%d")
     fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     fetch_note = f"{fetched_at} (Headless Browser)" if rendered_by_browser else fetched_at
     md = (
-        f"# {title}\n\n"
+        f"# [{today_str}] {title}\n\n"
         f"> **Source URL:** {final_url}\n"
         f"> **Fetched:** {fetch_note}\n\n"
         f"---\n\n"
