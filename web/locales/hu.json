@@ -144,5 +144,6 @@
   "inline_fix_applied": "✅ {count} javítás beépítve a válaszba",
   "route_chat": "💬 Auto → Gyors beszélgetés",
   "route_code": "💻 Auto → Kód IDE",
-  "route_doc": "📚 Auto → Dokumentum Motor"
+  "route_doc": "📚 Auto → Dokumentum Motor",
+  "route_shell": "🖥️ Auto → PowerShell"
 }

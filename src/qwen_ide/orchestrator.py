@@ -23,6 +23,7 @@ from qwen_ide.memo_store import append_memo_entry
 from qwen_ide.patcher import apply_search_replace, extract_new_file_content
 from qwen_ide.plan_store import MilestonePlan, load_plan_milestones, mark_milestone_done, save_milestone_plan
 from qwen_ide.repo_map import estimate_tokens
+from qwen_ide.shell_runner import run_safe_powershell, validate_safe_powershell
 from qwen_ide.state_memory import StateMemory
 from qwen_ide.validator import extract_js_exports, format_project_check_feedback, run_project_check, validate_code
 from qwen_ide.web_ingest import (
@@ -165,7 +166,12 @@ class System2Review(BaseModel):
 class UnifiedRoute(BaseModel):
     target: str = Field(
         default="chat",
-        description="One of: 'chat' (general conversation, Q&A, no workspace files needed), 'code' (programming, software design, creating/editing/debugging code or apps), 'doc' (searching, summarizing, counting, or SQL-querying workspace documents/PDFs/Word/Excel/web articles)",
+        description=(
+            "One of: 'chat' (general conversation, Q&A, live web/news), "
+            "'code' (programming, software design, creating/editing/debugging code or apps), "
+            "'doc' (searching, summarizing, counting, or SQL-querying workspace documents/PDFs/Word/Excel/web articles), "
+            "'shell' (Windows read-only system/machine queries like disk space, processes, ports, IP, GPU, folder listing, OR opening/launching a local file, folder, HTML page, or app via Start-Process)"
+        ),
     )
     reason: str = Field(default="", description="Short 1-sentence reason for the routing decision")
     fetch_urls: list[str] = Field(
@@ -177,7 +183,7 @@ class UnifiedRoute(BaseModel):
         description=(
             "True ONLY if target=='chat' AND answering genuinely requires live/current news, today's headlines, "
             "or recent real-world events/breaking news not covered by static model knowledge. "
-            "MUST be False for coding, local docs, timeless general knowledge, history, math, definitions, or greetings."
+            "MUST be False for coding, local docs, shell, timeless general knowledge, history, math, definitions, or greetings."
         ),
     )
     news_query: str = Field(
@@ -187,6 +193,22 @@ class UnifiedRoute(BaseModel):
     news_country: str = Field(
         default="",
         description="2-letter ISO-3166 country code if user asks about a specific country's news (e.g. 'HU', 'US', 'DE', 'GB', 'FR', 'JP'); empty string to use the user's local default country.",
+    )
+
+
+class ShellCommandPlan(BaseModel):
+    command: str = Field(
+        default="",
+        description="Single clean Windows PowerShell command (read-only query like Get-PSDrive/Get-Process/netstat/nvidia-smi/ipconfig/Get-ChildItem, OR Start-Process '<path>' to open/launch a local file/folder/app). Empty if mutation is requested.",
+    )
+    explanation: str = Field(default="", description="Short 1-sentence explanation of what the command checks or opens")
+    is_blocked_mutation: bool = Field(
+        default=False,
+        description="True ONLY if the user asks to delete, overwrite, move, rename, kill processes, stop services, edit registry, or shutdown/restart the PC (which must NOT be run automatically).",
+    )
+    refusal_reason: str = Field(
+        default="",
+        description="If is_blocked_mutation=True, concise explanation in the user's language of why it was not executed automatically.",
     )
 
 
@@ -2084,6 +2106,158 @@ class OpusOrchestrator:
             "files": [],
         }
 
+    async def run_shell_pipeline(
+        self,
+        message: str,
+        history: list[dict[str, Any]] | None = None,
+        lang: str = "en",
+    ) -> AsyncIterator[dict[str, Any]]:
+        """
+        Safe Local Windows PowerShell Pipeline:
+          - Generates a single read-only PowerShell diagnostic command OR `Start-Process` local file/app launch.
+          - Strictly validated by `shell_runner.validate_safe_powershell` (zero destructive mutations).
+          - Runs silently (no flashing window, 20s timeout) and summarizes output concisely for the user.
+        """
+        yield {
+            "type": "phase",
+            "phase": "shell",
+            "message": _t(lang, "💻 Preparing PowerShell command...", "💻 PowerShell parancs előkészítése..."),
+        }
+        out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
+        ws_root = self.settings.workspace_dir.resolve()
+        try:
+            ws_entries = sorted(p.name for p in ws_root.iterdir() if not p.name.startswith("."))[:30]
+        except Exception:
+            ws_entries = []
+
+        env_block = format_static_env_block(self.env_profile)
+        plan_sys = (
+            "You translate a user's Windows system or local-launch request into ONE clean, safe PowerShell command.\n"
+            f"{env_block}\n\n"
+            "ALLOWED:\n"
+            "- Read-only PowerShell queries & Windows diagnostics: Get-PSDrive, Get-Process, Get-Service, Get-ChildItem, "
+            "Get-NetTCPConnection, Get-NetIPAddress, Get-ComputerInfo, Get-Content, Test-Connection, Select-Object, "
+            "Where-Object, Sort-Object, Measure-Object, Format-Table, ipconfig, netstat, tasklist, systeminfo, nvidia-smi, whoami, hostname, ping -n 4.\n"
+            "- Opening/launching any local file, folder, generated HTML/app, or Windows program using `Start-Process \"<full-or-relative-path>\"`.\n"
+            "STRICTLY FORBIDDEN (set `is_blocked_mutation=true` and `command=''`):\n"
+            "- Deleting, overwriting, moving, renaming files/folders, killing processes, stopping services, editing registry, shutting down/restarting.\n"
+            "- NEVER use `>`, `>>`, `Out-File`, `Set-Content`, `Remove-Item`, `Stop-Process`, `Invoke-Expression`, or `ping -t`.\n"
+            "If the user refers to a file in the workspace (e.g. `countdown.html`), use its exact path inside Workspace Root."
+        )
+        plan_user = (
+            f"Workspace Root: {ws_root}\n"
+            f"Workspace top-level entries: {', '.join(ws_entries) or '(empty)'}\n"
+            f"User request: {message}"
+        )
+        try:
+            plan, p_res = await self.llm.complete_structured(
+                static_system_prefix=plan_sys,
+                user_prompt=plan_user,
+                schema=ShellCommandPlan,
+                temperature=0.0,
+                max_tokens=320,
+                **_thinking_kwargs(self.llm.complete_structured, False),
+            )
+            yield self._telemetry_event("shell_plan", p_res)
+        except Exception as exc:
+            err_msg = _t(
+                lang,
+                f"Could not plan PowerShell command: {exc}",
+                f"Nem sikerült előkészíteni a PowerShell parancsot: {exc}",
+            )
+            yield {"type": "answer_delta", "delta": err_msg}
+            yield {"type": "done", "mode": "shell", "answer": err_msg, "can_refine": False, "proposals": [], "files": []}
+            return
+
+        if plan.is_blocked_mutation or not (plan.command or "").strip():
+            refusal = (plan.refusal_reason or "").strip() or _t(
+                lang,
+                "This request would modify or delete files/system state. Automatic shell execution is limited to read-only diagnostics and opening local files/apps.",
+                "Ez a kérés fájlokat vagy rendszerállapotot módosítana/törölne. Az automatikus PowerShell futtatás csak olvasó lekérdezésekre és helyi fájlok/programok megnyitására engedélyezett.",
+            )
+            yield {"type": "answer_delta", "delta": refusal}
+            yield {"type": "done", "mode": "shell", "answer": refusal, "can_refine": False, "proposals": [], "files": []}
+            return
+
+        cmd = plan.command.strip()
+        is_safe, block_reason = validate_safe_powershell(cmd)
+        if not is_safe:
+            blocked_msg = _t(
+                lang,
+                f"Blocked unsafe PowerShell command (`{cmd}`): {block_reason}",
+                f"Biztonsági okból nem futtattam a parancsot (`{cmd}`): {block_reason}",
+            )
+            yield {"type": "answer_delta", "delta": blocked_msg}
+            yield {"type": "done", "mode": "shell", "answer": blocked_msg, "can_refine": False, "proposals": [], "files": []}
+            return
+
+        yield {
+            "type": "phase",
+            "phase": "shell",
+            "message": _t(lang, f"▶ Running PowerShell: `{cmd}`", f"▶ PowerShell futtatása: `{cmd}`"),
+        }
+        exec_res = await asyncio.to_thread(run_safe_powershell, cmd, ws_root)
+
+        # For simple successful Start-Process launches with no stdout, respond immediately without an extra LLM call
+        if exec_res.launched and exec_res.ok and not exec_res.stdout:
+            ok_msg = _t(
+                lang,
+                f"Opened successfully via PowerShell:\n```powershell\n{cmd}\n```\n{plan.explanation or 'Launch completed.'}",
+                f"Sikeresen elindítva PowerShell-lel:\n```powershell\n{cmd}\n```\n{plan.explanation or 'A megnyitás megtörtént.'}",
+            )
+            yield {"type": "answer_delta", "delta": ok_msg}
+            yield {"type": "done", "mode": "shell", "answer": ok_msg, "can_refine": False, "proposals": [], "files": []}
+            return
+
+        # Summarize command output cleanly in the user's language (fast No-Think stream)
+        sum_sys = (
+            "You are PrelimutensAIWorks presenting the live output of a local Windows PowerShell command. "
+            f"Respond clearly, concisely, and strictly in {out_lang_name}. "
+            "Show the executed PowerShell command briefly in a fenced code block, then give a clean human-readable answer grounded strictly in the actual output. "
+            "NEVER fabricate numbers or lines not present in stdout/stderr. End with a period `.` (no chatbot follow-up questions)."
+        )
+        sum_user = (
+            f"User request: {message}\n"
+            f"Executed PowerShell command: {cmd}\n"
+            f"Exit code: {exec_res.returncode} ({exec_res.elapsed_ms} ms)\n\n"
+            f"## STDOUT\n{exec_res.stdout or '(empty)'}\n\n"
+            + (f"## STDERR\n{exec_res.stderr}\n" if exec_res.stderr else "")
+        )
+        chunks: list[str] = []
+        stream_res: LLMResponse | None = None
+        async for chunk in self.llm.complete_stream(
+            static_system_prefix=sum_sys,
+            user_prompt=sum_user,
+            temperature=0.15,
+            max_tokens=1536,
+            **_thinking_kwargs(self.llm.complete_stream, False),
+        ):
+            if chunk.get("type") == "delta":
+                txt = str(chunk.get("text") or "")
+                if txt:
+                    chunks.append(txt)
+                    yield {"type": "answer_delta", "delta": txt}
+            elif chunk.get("type") == "final":
+                resp_obj = chunk.get("response")
+                if isinstance(resp_obj, LLMResponse):
+                    stream_res = resp_obj
+
+        full_answer = "".join(chunks).strip()
+        if not full_answer and stream_res is not None and stream_res.content:
+            full_answer = stream_res.content.strip()
+        if stream_res is not None:
+            yield self._telemetry_event("shell", stream_res)
+
+        yield {
+            "type": "done",
+            "mode": "shell",
+            "answer": full_answer,
+            "summary": cmd[:80],
+            "can_refine": False,
+            "proposals": [],
+            "files": [],
+        }
+
     async def run_unified_pipeline(
         self,
         message: str,
@@ -2177,9 +2351,10 @@ class OpusOrchestrator:
                 "- `chat`: general conversation, greetings, conceptual Q&A, OR reading/discussing live web articles or current news.\n"
                 "- `code`: creating/writing/editing/debugging/planning software, games, scripts, websites, or working on code files.\n"
                 "- `doc`: searching, comparing, counting, or running SQL/analytics across local workspace documents (PDF, DOCX, XLSX, CSV, Markdown).\n"
+                "- `shell`: Windows system/machine queries (free disk space, RAM, CPU, GPU, running processes, open ports, IP/network, directory listing) OR opening/launching a local file, folder, generated HTML/app, or program (e.g. 'start C:\\...\\countdown.html', 'nyisd meg a countdown.html-t', 'mennyi hely van a C meghajtón').\n"
                 "STRICT GUARDRAILS:\n"
                 "- If doc_count == 0 and no URL is pasted, NEVER choose `doc`.\n"
-                "- If target is `code` or `doc`, `fetch_urls` MUST be `[]` and `news_search` MUST be `false` (never fetch web/news for coding or local document tasks).\n"
+                "- If target is `code`, `doc`, or `shell`, `fetch_urls` MUST be `[]` and `news_search` MUST be `false` (never fetch web/news for coding, local document, or shell tasks).\n"
                 "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls` and keep `news_search=false`.\n"
                 "- Set `news_search=true` SPARINGLY and ONLY when target=='chat', no URL/cached-link answers it, AND the user explicitly asks about current/today's news, breaking events, recent politics/economy/sports/world events in any country.\n"
                 "- NEVER set `news_search=true` for timeless/general knowledge (math, history, classic games, programming concepts, translations, opinions, greetings)."
@@ -2200,7 +2375,7 @@ class OpusOrchestrator:
                     **_thinking_kwargs(self.llm.complete_structured, False),
                 )
                 cand = (routed.target or "chat").strip().lower()
-                if cand in ("chat", "code", "doc"):
+                if cand in ("chat", "code", "doc", "shell"):
                     target = cand
                 reason = routed.reason or ""
 
@@ -2311,6 +2486,9 @@ class OpusOrchestrator:
 
         if target == "chat":
             async for ev in self.run_chat_pipeline(message=effective_message, history=history, lang=lang):
+                yield ev
+        elif target == "shell":
+            async for ev in self.run_shell_pipeline(message=message, history=history, lang=lang):
                 yield ev
         elif target == "doc":
             async for ev in self.run_doc_pipeline(

@@ -144,5 +144,6 @@
   "inline_fix_applied": "✅ {count} inline correction(s) applied",
   "route_chat": "💬 Auto → Fast Chat",
   "route_code": "💻 Auto → Code IDE",
-  "route_doc": "📚 Auto → Document Engine"
+  "route_doc": "📚 Auto → Document Engine",
+  "route_shell": "🖥️ Auto → PowerShell"
 }

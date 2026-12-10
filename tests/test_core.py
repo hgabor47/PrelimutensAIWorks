@@ -1442,3 +1442,102 @@ async def test_unified_router_controlled_google_news_gating(tmp_path: Path, monk
     assert any(e.get("type") == "web_ingested" for e in events)
     assert "Live Berlin Headline" in llm_news.seen_user_prompts[0]
     assert "Live Berlin Headline" in orch2._last_web_context["Mi a friss gazdasági hír Németországban?"]
+
+
+def test_safe_powershell_validator_and_live_execution(tmp_path: Path):
+    import os
+    from qwen_ide.shell_runner import run_safe_powershell, validate_safe_powershell
+
+    # Allowed read-only queries & local Start-Process launches (any local file/app)
+    for safe_cmd in (
+        "Get-PSDrive -PSProvider FileSystem",
+        "Get-Date -Format 'yyyy-MM-dd'",
+        "Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name, CPU",
+        "Get-ChildItem -Path C:\\munka\\QWEN_IDE | Where-Object { $_.Length -gt 1KB }",
+        "ipconfig",
+        "netstat -ano",
+        "nvidia-smi",
+        "Start-Process 'C:\\munka\\QWEN_IDE\\code3\\countdown.html'",
+        "start C:\\munka\\QWEN_IDE\\code3\\countdown.html",
+        "Start-Process notepad.exe",
+    ):
+        ok, reason = validate_safe_powershell(safe_cmd)
+        assert ok is True, f"Expected safe: {safe_cmd} (blocked: {reason})"
+
+    # Blocked destructive / mutating / infinite commands
+    for unsafe_cmd in (
+        "Remove-Item C:\\temp\\test.txt",
+        "Get-ChildItem | Remove-Item",
+        "dir; del foo.txt",
+        "Get-Process > procs.txt",
+        "Stop-Process -Name python",
+        "Invoke-Expression 'whoami'",
+        "ping -t 8.8.8.8",
+        "format C:",
+        "powershell -EncodedCommand ZQBjAGgAbwA=",
+    ):
+        ok, _reason = validate_safe_powershell(unsafe_cmd)
+        assert ok is False, f"Expected blocked: {unsafe_cmd}"
+
+    # Live read-only PowerShell smoke check on Windows
+    if os.name == "nt":
+        res = run_safe_powershell("Get-Date -Format 'yyyy-MM-dd'", cwd=tmp_path)
+        assert res.ok is True
+        assert res.returncode == 0
+        assert len(res.stdout) >= 10
+
+
+@pytest.mark.asyncio
+async def test_unified_router_shell_branch(tmp_path: Path, monkeypatch):
+    from qwen_ide.config import Settings
+    from qwen_ide.hybrid_store import HybridStore
+    from qwen_ide.llm_client import LLMResponse
+    from qwen_ide import orchestrator as orch_mod
+    from qwen_ide.orchestrator import OpusOrchestrator, ShellCommandPlan, UnifiedRoute
+    from qwen_ide.shell_runner import ShellExecutionResult
+
+    settings = Settings(workspace_dir=tmp_path)
+    store = HybridStore(settings)
+    store.index_workspace(force=True)
+
+    executed: list[str] = []
+
+    def _fake_run_ps(cmd: str, cwd: Path, timeout: float = 20.0):
+        executed.append(cmd)
+        return ShellExecutionResult(
+            command=cmd,
+            ok=True,
+            returncode=0,
+            stdout="Name Free(GB)\nC    142.5",
+            elapsed_ms=42,
+        )
+
+    monkeypatch.setattr(orch_mod, "run_safe_powershell", _fake_run_ps)
+
+    class _ShellLLM:
+        async def complete_structured(self, static_system_prefix, user_prompt, schema, temperature=0.0, max_tokens=320, enable_thinking=None):
+            if schema is UnifiedRoute:
+                return UnifiedRoute(target="shell", reason="disk space query"), LLMResponse("{}", "", 20, 10, 0, 5, 100.0)
+            if schema is ShellCommandPlan:
+                return ShellCommandPlan(
+                    command="Get-PSDrive -PSProvider FileSystem",
+                    explanation="Lists filesystem drives and free space.",
+                    is_blocked_mutation=False,
+                ), LLMResponse("{}", "", 25, 12, 0, 5, 100.0)
+            raise AssertionError(schema)
+
+        async def complete_stream(self, static_system_prefix, user_prompt, temperature=0.15, max_tokens=1536, enable_thinking=None):
+            assert "142.5" in user_prompt
+            yield {"type": "delta", "text": "A C: meghajtón 142,5 GB szabad hely van."}
+            yield {"type": "final", "response": LLMResponse("A C: meghajtón 142,5 GB szabad hely van.", "", 40, 12, 0, 15, 90.0)}
+
+    orch = OpusOrchestrator(settings, store, _ShellLLM())
+    events = [ev async for ev in orch.run_unified_pipeline("Mennyi szabad hely van a C meghajtón?", lang="hu")]
+
+    route_ev = next(e for e in events if e.get("type") == "route")
+    done_ev = next(e for e in events if e.get("type") == "done")
+    assert route_ev["target"] == "shell"
+    assert executed == ["Get-PSDrive -PSProvider FileSystem"]
+    assert done_ev["mode"] == "shell"
+    assert done_ev["can_refine"] is False
+    assert "142,5 GB" in done_ev["answer"]

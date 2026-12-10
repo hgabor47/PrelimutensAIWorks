@@ -1969,7 +1969,7 @@
           startBackgroundRefine(lastAskedQuestion, ev.answer, ev.mode || 'chat', finalCardEl);
         }
       } else if (ev.type === 'route') {
-        const key = ev.target === 'doc' ? 'route_doc' : (ev.target === 'code' ? 'route_code' : 'route_chat');
+        const key = ev.target === 'doc' ? 'route_doc' : (ev.target === 'code' ? 'route_code' : (ev.target === 'shell' ? 'route_shell' : 'route_chat'));
         const label = t(key) + (ev.reason ? ` — ${ev.reason}` : '');
         addCard('AUTO ROUTER', label, 'internal');
       } else if (ev.type === 'error') {
