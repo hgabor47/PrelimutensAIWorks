@@ -296,14 +296,18 @@ def html_to_clean_markdown(raw_html: str, url: str = "") -> tuple[str, str]:
     Extract main article content and title from raw HTML as clean Markdown.
     Uses trafilatura (with tables + headings preserved) and falls back cleanly if needed.
     """
-    title = _extract_html_title(raw_html)
+    html_title = _extract_html_title(raw_html)
+    title = html_title
+    is_homepage = (urlparse(url).path or "").strip("/") == "" if url else False
     body = ""
     try:
         import trafilatura
 
         meta = trafilatura.extract_metadata(raw_html, default_url=url or None)
-        if meta and getattr(meta, "title", None):
+        if not is_homepage and meta and getattr(meta, "title", None):
             title = str(meta.title).strip() or title
+        elif not title and meta and getattr(meta, "title", None):
+            title = str(meta.title).strip()
 
         extracted = trafilatura.extract(
             raw_html,

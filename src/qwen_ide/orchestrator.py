@@ -747,6 +747,7 @@ class OpusOrchestrator:
                 "NEVER use human development time estimates (days/weeks) or 'learning curve' as pros/cons — evaluate strictly on technical merits "
                 "(performance, reliability, dependencies, maintainability, testability, simplicity). "
                 "STRICT: End with a crisp declarative technical conclusion whose final character is a period `.` (NEVER a question mark `?`). "
+                "NEVER mix Chinese/CJK characters into Hungarian or English text. "
                 "NEVER add self-promotional or chatbot closings (e.g. 'Would you like me to...', 'Which direction interests you?', 'Melyik irány érdekel?', 'Szeretnéd, hogy kipróbáljuk...')."
             )
             discuss_user = (
@@ -2008,6 +2009,7 @@ class OpusOrchestrator:
             "NEVER cite human development time estimates (days/weeks) or 'learning curve' as arguments — judge strictly on real technical merits "
             "(performance, reliability, dependencies, maintainability, testability, simplicity). "
             "STRICT: End with a crisp declarative technical conclusion whose final character is a period `.` (NEVER a question mark `?`). "
+            "NEVER mix Chinese/CJK characters into Hungarian or English text. "
             "NEVER add self-promotional or chatbot closings (e.g. 'Would you like me to...', 'Which direction interests you?', 'Melyik irány érdekel?', 'Szeretnéd, hogy kipróbáljuk...')."
         )
         recent_hist = (history or [])[-5:]
@@ -2121,11 +2123,7 @@ class OpusOrchestrator:
                         "cached": w_res.cached,
                         "rendered_by_browser": w_res.rendered_by_browser,
                     }
-                    # Replace raw URL (with or without scheme) with its human title and attach extracted page content
-                    bare_url = re.sub(r"^https?://", "", url, flags=re.IGNORECASE)
-                    effective_message = effective_message.replace(url, f'"{w_res.title}" ({w_res.rel_path})')
-                    if bare_url and bare_url in effective_message:
-                        effective_message = effective_message.replace(bare_url, f'"{w_res.title}" ({w_res.rel_path})')
+                    # Keep user's original question intact (never replace domain with a random headline) and attach extracted page content
                     page_md = (w_res.markdown or "").split("\n## Extracted Links", 1)[0].strip()
                     if page_md:
                         web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
@@ -2283,7 +2281,7 @@ class OpusOrchestrator:
         out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
         ref_sys = (
             "You are a rigorous System-2 reviewer and proactive senior partner verifying a fast initial answer while the user reads it.\n"
-            f"Respond strictly in {out_lang_name} using the required JSON schema.\n"
+            f"Respond strictly in {out_lang_name} using the required JSON schema. NEVER mix Chinese/CJK characters into {out_lang_name} text.\n"
             "AI-Native Engineering Mindset: Assume this local AI agent writes/tests code in minutes — ignore human learning curves or multi-week human estimates.\n"
             "Tasks:\n"
             "1. Verify accuracy: if the fast answer has a factual error, subtle bug, or critical missing technical trade-off, "
