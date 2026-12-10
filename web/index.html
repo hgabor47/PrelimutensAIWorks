@@ -650,7 +650,7 @@
         <button class="btn" style="padding:2px 7px; font-size:10px;" onclick="resetConversationTopic()" data-i18n="btn_clear_topic">✕ Fresh topic</button>
       </div>
       <div class="prompt-box">
-        <textarea id="task-input" data-i18n-placeholder="placeholder_code" placeholder="Describe the coding task (Enter = Run, Shift+Enter = New line)..."></textarea>
+        <textarea id="task-input" onkeydown="handlePromptKeydown(event)" data-i18n-placeholder="placeholder_auto" placeholder="Ask anything, chat, analyze documents, or describe a coding task (Enter = Run, Shift+Enter = New line)..."></textarea>
         <div style="display:flex; gap:8px;">
           <button id="run-btn" class="btn primary" style="flex:1" onclick="runPipeline(false)" data-i18n="btn_run">▶ Run (Opus Pipeline)</button>
           <button id="stop-btn" class="btn danger" style="display:none;" onclick="stopPipeline()" data-i18n="btn_stop">⏹ Stop</button>
@@ -1061,18 +1061,13 @@
     }
 
     // Enter = Run, Shift+Enter = Newline in prompt textarea
-    document.addEventListener('DOMContentLoaded', () => {
-      const ta = document.getElementById('task-input');
-      if (ta) {
-        ta.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            const btn = document.getElementById('run-btn');
-            if (btn && !btn.disabled) runPipeline(false);
-          }
-        });
+    function handlePromptKeydown(e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        const btn = document.getElementById('run-btn');
+        if (btn && !btn.disabled) runPipeline(false);
       }
-    });
+    }
 
     function renderMarkdownHtml(mdText) {
       const src = String(mdText || '');
