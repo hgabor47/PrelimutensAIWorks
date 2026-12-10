@@ -229,6 +229,12 @@ async def serve_ui() -> str:
     return WEB_INDEX_PATH.read_text(encoding="utf-8")
 
 
+@app.get("/health")
+async def health() -> dict[str, bool]:
+    """Instant liveness probe (0 external network calls) for desktop launcher."""
+    return {"ok": True}
+
+
 @app.get("/favicon.ico")
 async def serve_favicon() -> FileResponse:
     ico = WEB_DIR / "favicon.ico"

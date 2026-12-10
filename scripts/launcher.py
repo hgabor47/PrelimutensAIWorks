@@ -186,7 +186,7 @@ def main() -> None:
     use_desktop = (not args.web) and (not args.headless) and _can_use_pywebview()
 
     # If PrelimutensAIWorks is already running, just re-open the UI cleanly without starting a duplicate server
-    if _is_url_alive(f"{app_url}/api/status"):
+    if _is_url_alive(f"{app_url}/health"):
         print(f"[Launcher] PrelimutensAIWorks is already running on {app_url} — opening UI...")
         if use_desktop:
             _open_desktop_window(app_url, ico_path)
@@ -261,7 +261,7 @@ def main() -> None:
         srv_thread = threading.Thread(target=uv_server.run, daemon=True)
         srv_thread.start()
 
-        if _wait_for_url(f"{app_url}/api/status", timeout_s=25.0, interval_s=0.25):
+        if _wait_for_url(f"{app_url}/health", timeout_s=25.0, interval_s=0.25):
             try:
                 _open_desktop_window(app_url, ico_path)
             finally:
