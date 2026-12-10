@@ -152,6 +152,7 @@ def _open_desktop_window(app_url: str, ico_path: Path) -> None:
         height=900,
         min_size=(1024, 680),
         background_color="#0d1117",
+        text_select=True,
         js_api=api,
     )
     api.bind_window(win)

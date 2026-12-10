@@ -537,20 +537,30 @@
       border-color: #38bdf8;
       color: #fff;
     }
-    del.inline-del {
-      background: rgba(248, 113, 113, 0.16);
-      color: #fca5a5;
+    .timeline, .card, .md-view, .md-content, .card pre, .card code {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    @keyframes flashWrong {
+      0% { background: rgba(248, 113, 113, 0.05); color: #fca5a5; }
+      35% { background: rgba(248, 113, 113, 0.34); color: #fecaca; }
+      100% { background: rgba(248, 113, 113, 0.22); color: #fca5a5; }
+    }
+    @keyframes fadeFixed {
+      0% { background: rgba(52, 211, 153, 0.34); color: #6ee7b7; }
+      25% { background: rgba(52, 211, 153, 0.24); color: #a7f3d0; }
+      100% { background: transparent; color: inherit; }
+    }
+    .inline-flash-wrong {
       text-decoration: line-through;
       padding: 1px 4px;
       border-radius: 3px;
+      animation: flashWrong 0.85s ease-out forwards;
     }
-    ins.inline-ins {
-      background: rgba(52, 211, 153, 0.16);
-      color: #6ee7b7;
-      text-decoration: none;
+    .inline-flash-fixed {
       padding: 1px 4px;
       border-radius: 3px;
-      font-weight: 500;
+      animation: fadeFixed 2.8s ease-out forwards;
     }
     .topic-ribbon {
       display: none;
@@ -1956,84 +1966,83 @@
       }
     }
 
-    function applyInlineCorrectionsToCard(cardEl, corrections) {
+    function animateInlineCorrectionsOnCard(cardEl, corrections) {
       if (!cardEl || !Array.isArray(corrections) || !corrections.length) return 0;
       const mdEl = cardEl.querySelector('.md-view');
       if (!mdEl) return 0;
 
-      let raw = cardEl._rawText || '';
-      const tokens = [];
-      let matched = 0;
+      let rawForWrong = cardEl._rawText || '';
+      let rawForClean = cardEl._rawText || '';
+      const matchedItems = [];
 
-      // 1) Try exact match in raw markdown (preserves surrounding formatting cleanly)
+      // 1) Exact match in raw markdown
       corrections.forEach((c, idx) => {
         const w = String(c.wrong || '').trim();
         const f = String(c.fixed || '').trim();
         if (!w || !f) return;
-        if (raw.includes(w)) {
+        if (rawForWrong.includes(w)) {
           const ph = `@@INLFIX_${idx}@@`;
-          raw = raw.replace(w, ph);
-          tokens.push({ ph, w, f });
-          matched++;
+          rawForWrong = rawForWrong.replace(w, ph);
+          rawForClean = rawForClean.replace(w, f);
+          matchedItems.push({ ph, w, f, mode: 'raw' });
         }
       });
 
-      let html = renderMarkdownHtml(raw);
-      tokens.forEach(({ ph, w, f }) => {
-        const repl = `<del class="inline-del">${escapeHtml(w)}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
-        html = html.replace(ph, repl);
+      let wrongHtml = renderMarkdownHtml(rawForWrong);
+      let fixedHtml = renderMarkdownHtml(rawForWrong);
+
+      matchedItems.forEach(({ ph, w, f }) => {
+        wrongHtml = wrongHtml.replace(ph, `<span class="inline-flash-wrong">${escapeHtml(w)}</span>`);
+        fixedHtml = fixedHtml.replace(ph, `<span class="inline-flash-fixed">${escapeHtml(f)}</span>`);
       });
 
-      // 2) Fallback: match inside rendered HTML tolerating inline <strong>/<em>/<code> tags between words
-      if (matched < corrections.length) {
+      // 2) Fallback: match inside rendered HTML (tolerating inline <strong>/<em>/<code> tags)
+      if (matchedItems.length < corrections.length) {
         corrections.forEach((c) => {
           const w = String(c.wrong || '').trim();
           const f = String(c.fixed || '').trim();
-          if (!w || !f || tokens.some(tk => tk.w === w)) return;
+          if (!w || !f || matchedItems.some(m => m.w === w)) return;
           const escW = escapeHtml(w);
-          if (html.includes(escW)) {
-            const repl = `<del class="inline-del">${escW}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
-            html = html.replace(escW, repl);
-            matched++;
+          if (wrongHtml.includes(escW)) {
+            wrongHtml = wrongHtml.replace(escW, `<span class="inline-flash-wrong">${escW}</span>`);
+            fixedHtml = fixedHtml.replace(escW, `<span class="inline-flash-fixed">${escapeHtml(f)}</span>`);
+            matchedItems.push({ ph: '', w, f, mode: 'html' });
             return;
           }
-          // Word-boundary regex allowing optional inline HTML tags (e.g. <strong>...</strong>) between words
           const words = escW.split(/\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
           if (words.length >= 2) {
             const re = new RegExp(words.join('(?:\\s|<\\/?(?:strong|em|b|i|code)>)+'));
-            const m = html.match(re);
+            const m = wrongHtml.match(re);
             if (m) {
-              const repl = `<del class="inline-del">${m[0]}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
-              html = html.replace(re, repl);
-              matched++;
+              wrongHtml = wrongHtml.replace(re, `<span class="inline-flash-wrong">${m[0]}</span>`);
+              fixedHtml = fixedHtml.replace(re, `<span class="inline-flash-fixed">${escapeHtml(f)}</span>`);
+              matchedItems.push({ ph: '', w, f, mode: 'html' });
             }
           }
         });
       }
 
-      if (matched > 0) {
-        mdEl.innerHTML = html;
-      }
-      return matched;
-    }
+      if (!matchedItems.length) return 0;
 
-    function acceptInlineCorrectionsOnCard(cardEl, corrections) {
-      if (!cardEl || !Array.isArray(corrections)) return;
-      let raw = cardEl._rawText || '';
-      corrections.forEach((c) => {
-        const w = String(c.wrong || '').trim();
-        const f = String(c.fixed || '').trim();
-        if (w && f && raw.includes(w)) {
-          raw = raw.replace(w, f);
-        }
-      });
-      if (typeof cardEl.setContent === 'function') {
-        cardEl.setContent(raw);
-      }
+      // Persist clean fixed text immediately for history / copy / next-turn context
+      cardEl._rawText = rawForClean;
+      const preEl = cardEl.querySelector('.md-source');
+      if (preEl) preEl.textContent = rawForClean;
       if (docHistory.length > 0) {
-        docHistory[docHistory.length - 1].answer = raw;
+        docHistory[docHistory.length - 1].answer = rawForClean;
         persistChatHistory();
       }
+
+      // Phase 1 (0 - 850ms): red flash + strikethrough on the wrong sentence
+      mdEl.innerHTML = wrongHtml;
+
+      // Phase 2 (850ms): swap in corrected text with green highlight that smoothly fades over 2.8s
+      setTimeout(() => {
+        if (!mdEl.isConnected) return;
+        mdEl.innerHTML = fixedHtml;
+      }, 850);
+
+      return matchedItems.length;
     }
 
     async function startBackgroundRefine(question, initialAnswer, mode, cardEl) {
@@ -2116,58 +2125,21 @@
           const corrections = Array.isArray(data.corrections) ? data.corrections : [];
           let inlineMatched = 0;
           if (autoFixEnabled && corrections.length) {
-            inlineMatched = applyInlineCorrectionsToCard(cardEl, corrections);
+            inlineMatched = animateInlineCorrectionsOnCard(cardEl, corrections);
           }
 
-          const headHtml = `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">`
-            + `<span style="color:#fbbf24; font-weight:700;">${escapeHtml(t('refine_title'))} <span style="opacity:0.8; font-weight:400;">(${sec}s)</span></span>`
-            + `<span class="refine-fix-actions"></span>`
-            + `</div>`;
+          const titleText = inlineMatched > 0
+            ? `${t('inline_fix_applied', { count: inlineMatched })} (${sec}s)`
+            : `${t('refine_title')} (${sec}s)`;
+          const titleColor = inlineMatched > 0 ? 'var(--green)' : '#fbbf24';
+          const headHtml = `<div style="color:${titleColor}; font-weight:700; margin-bottom:6px;">${escapeHtml(titleText)}</div>`;
           const bodyHtml = data.refinement
             ? `<div class="md-content" style="color:var(--text);">${renderMarkdownHtml(data.refinement)}</div>`
             : '';
           footer.innerHTML = headHtml + bodyHtml + thinkingHtml(data.thinking);
 
-          const fixActions = footer.querySelector('.refine-fix-actions');
-          if (fixActions && corrections.length) {
-            if (inlineMatched > 0) {
-              const btnAcc = document.createElement('button');
-              btnAcc.type = 'button';
-              btnAcc.className = 'btn success';
-              btnAcc.style.cssText = 'padding:2px 9px; font-size:11px;';
-              btnAcc.textContent = t('btn_accept_inline_fix', { count: inlineMatched });
-              btnAcc.onclick = () => {
-                acceptInlineCorrectionsOnCard(cardEl, corrections);
-                btnAcc.textContent = t('inline_fix_applied', { count: inlineMatched });
-                btnAcc.disabled = true;
-              };
-              fixActions.appendChild(btnAcc);
-            } else if (!autoFixEnabled) {
-              const btnApp = document.createElement('button');
-              btnApp.type = 'button';
-              btnApp.className = 'btn primary';
-              btnApp.style.cssText = 'padding:2px 9px; font-size:11px;';
-              btnApp.textContent = t('btn_apply_inline_fix', { count: corrections.length });
-              btnApp.onclick = () => {
-                const n = applyInlineCorrectionsToCard(cardEl, corrections);
-                if (n > 0) {
-                  btnApp.textContent = t('btn_accept_inline_fix', { count: n });
-                  btnApp.className = 'btn success';
-                  btnApp.onclick = () => {
-                    acceptInlineCorrectionsOnCard(cardEl, corrections);
-                    btnApp.textContent = t('inline_fix_applied', { count: n });
-                    btnApp.disabled = true;
-                  };
-                } else {
-                  btnApp.remove();
-                }
-              };
-              fixActions.appendChild(btnApp);
-            }
-          }
-
           appendSuggestionChips(data.suggestions);
-          if (docHistory.length > 0 && data.refinement) {
+          if (docHistory.length > 0 && data.refinement && inlineMatched === 0) {
             docHistory[docHistory.length - 1].answer += `\n\n---\n**${t('refine_title')}**\n\n${data.refinement}`;
             persistChatHistory();
           }
