@@ -2143,8 +2143,8 @@ class OpusOrchestrator:
             code_count = max(0, len(all_indexed) - doc_count)
             has_urls = bool(detected_urls)
 
-            # Include recent cached web links ONLY as optional context for natural-language follow-ups (never overrides code/doc tasks!)
-            recent_links = [] if detected_urls else list_recent_cached_links(self.settings.workspace_dir, max_links=18)
+            # Include top query-relevant cached web links ONLY as optional context for natural-language follow-ups
+            recent_links = [] if detected_urls else list_recent_cached_links(self.settings.workspace_dir, max_links=20, query=message)
             links_hint = ""
             if recent_links:
                 links_hint = "\nRecent cached web page links (pick 1 in `fetch_urls` ONLY if target=='chat' AND user asks about one of these specific articles):\n" + "\n".join(

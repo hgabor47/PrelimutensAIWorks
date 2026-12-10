@@ -1288,6 +1288,16 @@ def test_web_ingest_link_map_and_followup_resolver(tmp_path: Path):
     assert hit_rev is not None
     assert hit_rev[1] == "https://index.hu/belfold/2026/12/10/nka-rektorvalasztas/"
 
+    # Hungarian inflections + typos ("halllgattaék", "telefons") must also match!
+    (cache_dir / "2026-12-10__index_hu__index_12345678.md").write_text(
+        "# [2026-12-10] Index\n\n---\n\n## Extracted Links\n"
+        "- [A kormányfőt október 7-én hallgatták ki a Dunába hajított telefon ügyében](https://index.hu/belfold/2026/12/10/telefon-ugy/)\n",
+        encoding="utf-8",
+    )
+    hit_typo = resolve_cached_link("A kormányfőt miért halllgattaék ki? Mi volt ez a telefons ügy?", tmp_path)
+    assert hit_typo is not None
+    assert hit_typo[1] == "https://index.hu/belfold/2026/12/10/telefon-ugy/"
+
     # Unrelated question must NOT falsely trigger a cached link fetch
     miss = resolve_cached_link("Hogyan működik a Python asyncio event loop?", tmp_path)
     assert miss is None

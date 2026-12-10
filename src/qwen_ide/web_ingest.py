@@ -227,9 +227,14 @@ _LINK_STOPWORDS = {
 def list_recent_cached_links(
     workspace_dir: Path,
     max_links: int = 20,
-    max_cache_files: int = 3,
+    max_cache_files: int = 8,
+    query: str = "",
 ) -> list[tuple[str, str]]:
-    """Return `(title, url)` pairs from `## Extracted Links` of the newest `_web_cache/*.md` files."""
+    """
+    Return `(title, url)` pairs from `## Extracted Links` of the newest `_web_cache/*.md` files.
+    When `query` is provided, ranks all cached links by fuzzy relevance to `query` first so
+    articles from an earlier front page (e.g. index.hu) are never crowded out by a newer article's links.
+    """
     cache_dir = Path(workspace_dir) / WEB_CACHE_DIR
     if not cache_dir.exists():
         return []
@@ -238,7 +243,7 @@ def list_recent_cached_links(
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )[:max_cache_files]
-    out: list[tuple[str, str]] = []
+    all_links: list[tuple[str, str]] = []
     seen: set[str] = set()
     for md_path in md_files:
         try:
@@ -256,37 +261,44 @@ def list_recent_cached_links(
             if url in seen:
                 continue
             seen.add(url)
-            out.append((title, url))
-            if len(out) >= max_links:
-                return out
-    return out
+            all_links.append((title, url))
+
+    if query.strip() and len(all_links) > max_links:
+        from rapidfuzz import fuzz
+
+        q_low = query.strip().lower()
+        all_links.sort(
+            key=lambda item: 0.75 * fuzz.token_set_ratio(q_low, item[0].lower())
+            + 0.25 * fuzz.partial_ratio(item[0].lower(), q_low),
+            reverse=True,
+        )
+    return all_links[:max_links]
 
 
 def resolve_cached_link(
     query: str,
     workspace_dir: Path,
-    min_score: float = 72.0,
-    max_cache_files: int = 6,
+    min_score: float = 64.0,
+    max_cache_files: int = 8,
 ) -> tuple[str, str] | None:
     """
-    Match a follow-up user query (e.g. 'Miért szakadt el a cérna az NKA rektorválasztása miatt?')
-    against `## Extracted Links` in the most recent `_web_cache/*.md` files.
-    Word-order independent and preserves 3-char acronyms (NKA, MNB, KSH, TV2).
+    Match a follow-up user query (tolerating Hungarian inflections, typos like 'telefons'/'halllgattaék',
+    and reversed word order) against `## Extracted Links` in recent `_web_cache/*.md` files.
     """
     q = (query or "").strip()
     if len(q) < 10:
         return None
-    links = list_recent_cached_links(workspace_dir, max_links=120, max_cache_files=max_cache_files)
+    links = list_recent_cached_links(workspace_dir, max_links=300, max_cache_files=max_cache_files)
     if not links:
         return None
 
     from rapidfuzz import fuzz
 
     q_low = q.lower()
-    q_words = {
+    q_words = [
         w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{3,}", q_low)
         if w not in _LINK_STOPWORDS
-    }
+    ]
     if len(q_words) < 2:
         return None
 
@@ -295,15 +307,22 @@ def resolve_cached_link(
 
     for title, url in links:
         t_low = title.lower()
-        t_words = {
+        t_words = [
             w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{3,}", t_low)
             if w not in _LINK_STOPWORDS
-        }
-        shared = q_words & t_words
-        if len(shared) < 2:
+        ]
+        if not t_words:
             continue
-        # Word-order independent token_set_ratio handles reversed Hungarian phrasing cleanly
-        score = 0.8 * fuzz.token_set_ratio(q_low, t_low) + 0.2 * fuzz.partial_ratio(t_low, q_low)
+        # Fuzzy word-level overlap handles Hungarian suffixes & minor typos ("telefons" <-> "telefon")
+        fuzzy_hits = 0
+        for qw in set(q_words):
+            if any(fuzz.ratio(qw, tw) >= 75 or (len(qw) >= 5 and (qw[:5] in tw or tw[:5] in qw)) for tw in t_words):
+                fuzzy_hits += 1
+        if fuzzy_hits < 2:
+            continue
+        score = 0.75 * fuzz.token_set_ratio(q_low, t_low) + 0.25 * fuzz.partial_ratio(t_low, q_low)
+        if fuzzy_hits >= 3:
+            score += 6.0
         if score > best_score:
             best_score = score
             best_match = (title, url)
