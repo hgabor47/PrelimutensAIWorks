@@ -2067,6 +2067,53 @@ class OpusOrchestrator:
         target = "chat"
         reason = ""
 
+        # === AUTO WEB-URL FETCH (Headless Browser JS-capable) & INLINE TEXT INJECTION ===
+        detected_urls = extract_urls(message)
+        effective_message = message
+        web_blocks: list[str] = []
+        if detected_urls:
+            for url in detected_urls:
+                yield {
+                    "type": "phase",
+                    "phase": "web_ingest",
+                    "message": _t(
+                        lang,
+                        f"🌐 Fetching web page (browser JS-capable): {url}",
+                        f"🌐 Weboldal letöltése (böngészős JS támogatással): {url}",
+                    ),
+                }
+                try:
+                    w_res = await asyncio.to_thread(
+                        ingest_url_into_workspace,
+                        url,
+                        self.settings.workspace_dir,
+                        self.store,
+                    )
+                    yield {
+                        "type": "web_ingested",
+                        "url": w_res.url,
+                        "path": w_res.rel_path,
+                        "title": w_res.title,
+                        "chars": w_res.chars,
+                        "cached": w_res.cached,
+                        "rendered_by_browser": w_res.rendered_by_browser,
+                    }
+                    # Replace raw URL with its human title and attach extracted page content directly
+                    effective_message = effective_message.replace(url, f'"{w_res.title}" ({w_res.rel_path})')
+                    page_md = (w_res.markdown or "").strip()
+                    if page_md:
+                        web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
+                except Exception as exc:
+                    yield {"type": "web_ingest_error", "url": url, "message": str(exc)}
+
+            if web_blocks:
+                combined_web = "\n\n---\n\n".join(web_blocks)[:14000]
+                effective_message = (
+                    f"{effective_message}\n\n"
+                    "## Fetched Web Page Content (use this extracted text directly to answer)\n"
+                    f"{combined_web}"
+                )
+
         # Explicit milestone execution always goes to code pipeline
         if plan_path and milestone_id is not None:
             target = "code"
@@ -2076,18 +2123,18 @@ class OpusOrchestrator:
             doc_hashes = self.store.get_doc_file_hashes()
             doc_count = len(doc_hashes)
             code_count = max(0, len(all_indexed) - doc_count)
-            has_urls = bool(extract_urls(message))
+            has_urls = bool(detected_urls)
 
             # Fast No-Think structured routing (< 0.3s on Qwen 4)
             route_sys = (
                 "You are a fast intent router for PrelimutensAIWorks. Choose the single best pipeline:\n"
-                "- `chat`: general conversation, greetings, conceptual Q&A, brainstorming when no workspace files or code edits are requested.\n"
+                "- `chat`: general conversation, greetings, conceptual Q&A, OR summarizing/discussing a single freshly fetched web page whose full text is already attached.\n"
                 "- `code`: creating/writing/editing/debugging/planning software, games, scripts, websites, or working on code files.\n"
-                "- `doc`: searching, summarizing, counting, or running SQL/analytics on workspace documents (PDF, DOCX, XLSX, CSV, Markdown, or pasted web URLs).\n"
+                "- `doc`: searching, comparing, counting, or running SQL/analytics across multiple workspace documents (PDF, DOCX, XLSX, CSV, Markdown).\n"
                 "Rules: If doc_count == 0 and no URL is pasted, NEVER choose `doc`. Keep reason to 1 short sentence."
             )
             route_user = (
-                f"Workspace stats: code_files={code_count}, doc_files={doc_count}, active_file={active_file or '(none)'}, has_urls={has_urls}\n"
+                f"Workspace stats: code_files={code_count}, doc_files={doc_count}, active_file={active_file or '(none)'}, fetched_urls={len(web_blocks)}\n"
                 f"User message: {message[:600]}"
             )
             try:
@@ -2105,7 +2152,9 @@ class OpusOrchestrator:
                 reason = routed.reason or ""
             except Exception:
                 # Deterministic fallback if router fails
-                if doc_count > 0 and code_count == 0:
+                if web_blocks:
+                    target = "chat"
+                elif doc_count > 0 and code_count == 0:
                     target = "doc"
                 elif code_count > 0:
                     target = "code"
@@ -2121,11 +2170,11 @@ class OpusOrchestrator:
         yield {"type": "route", "target": target, "reason": reason}
 
         if target == "chat":
-            async for ev in self.run_chat_pipeline(message=message, history=history, lang=lang):
+            async for ev in self.run_chat_pipeline(message=effective_message, history=history, lang=lang):
                 yield ev
         elif target == "doc":
             async for ev in self.run_doc_pipeline(
-                question=message,
+                question=effective_message,
                 active_file=active_file,
                 history=history,
                 bypass_cache=bypass_cache,
@@ -2134,7 +2183,7 @@ class OpusOrchestrator:
                 yield ev
         else:
             async for ev in self.run_code_pipeline(
-                task=message,
+                task=effective_message,
                 active_file=active_file,
                 active_code=active_code,
                 history=history,

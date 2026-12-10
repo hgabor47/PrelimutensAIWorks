@@ -1204,3 +1204,47 @@ async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
     assert "timeouts" in r_ref["refinement"]
     assert r_ref["corrections"] == [{"wrong": "Fast System-1 answer.", "fixed": "Verified System-2 answer."}]
     assert len(r_ref["suggestions"]) == 2
+
+
+def test_web_ingest_js_shell_detection_and_browser_fallback(monkeypatch):
+    from qwen_ide import web_ingest
+
+    assert web_ingest._looks_like_js_shell('<div id="root"></div>', "Loading...") is True
+    assert web_ingest._looks_like_js_shell("<html><body>Please enable JavaScript to continue.</body></html>", "Please enable JavaScript to continue.") is True
+    assert web_ingest._looks_like_js_shell("<html><body>" + ("Normal article content. " * 40) + "</body></html>", "Normal article content. " * 40) is False
+
+    # Verify fetch_url_to_markdown falls back to Playwright when HTTP returns a JS shell
+    monkeypatch.setattr(web_ingest, "validate_public_url", lambda u: u)
+
+    class _FakeResp:
+        url = "https://example.com/spa"
+        headers = {"content-type": "text/html; charset=utf-8"}
+        encoding = "utf-8"
+        def raise_for_status(self): return None
+        def iter_bytes(self): yield b'<html><head><title>SPA</title></head><body><div id="root"></div><noscript>Enable JavaScript</noscript></body></html>'
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class _FakeClient:
+        def __init__(self, **kw): pass
+        def stream(self, method, url): return _FakeResp()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    monkeypatch.setattr(web_ingest.httpx, "Client", _FakeClient)
+    monkeypatch.setattr(
+        web_ingest,
+        "_fetch_html_with_playwright",
+        lambda url, timeout_ms=20000: (
+            url,
+            "<html><head><title>Rendered SPA</title></head><body><article><h1>Rendered SPA</h1><p>"
+            + ("Client-side rendered documentation paragraph. " * 15)
+            + "</p></article></body></html>",
+            "Rendered SPA\n" + ("Client-side rendered documentation paragraph. " * 15),
+        ),
+    )
+
+    res = web_ingest.fetch_url_to_markdown("https://example.com/spa")
+    assert res.rendered_by_browser is True
+    assert "Client-side rendered documentation" in res.markdown
+    assert "(Headless Browser)" in res.markdown

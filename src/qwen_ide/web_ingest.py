@@ -31,6 +31,7 @@ class WebPageResult:
     title: str
     markdown: str
     chars: int
+    rendered_by_browser: bool = False
 
 
 @dataclass
@@ -41,6 +42,8 @@ class WebIngestResult:
     chars: int
     cached: bool
     indexed_chunks: int = 0
+    markdown: str = ""
+    rendered_by_browser: bool = False
 
 
 def _strip_trailing_punctuation(raw: str) -> str:
@@ -201,8 +204,80 @@ def html_to_clean_markdown(raw_html: str, url: str = "") -> tuple[str, str]:
     return title, body
 
 
-def fetch_url_to_markdown(url: str, timeout: float = 20.0) -> WebPageResult:
-    """Download a public URL and convert its main content into structured Markdown."""
+_JS_REQUIRED_MARKERS = (
+    "enable javascript",
+    "javascript is required",
+    "javascript must be enabled",
+    "please turn javascript on",
+    "noscript",
+    '<div id="root"></div>',
+    '<div id="app"></div>',
+    '<div id="__next"></div>',
+)
+
+
+def _looks_like_js_shell(raw_html: str, extracted_body: str) -> bool:
+    """Detect client-rendered SPAs or empty JS shells that need a real headless browser."""
+    body_clean = (extracted_body or "").strip()
+    if len(body_clean) < 350:
+        return True
+    low_body = body_clean.lower()
+    if any(m in low_body for m in ("enable javascript", "javascript is required", "javascript must be enabled")):
+        return True
+    low_html = (raw_html or "").lower()
+    if len(body_clean) < 900 and any(m in low_html for m in ('<div id="root"></div>', '<div id="app"></div>', '<div id="__next"></div>')):
+        return True
+    return False
+
+
+def _fetch_html_with_playwright(safe_url: str, timeout_ms: int = 20000) -> tuple[str, str, str]:
+    """
+    Render a public URL in headless system Edge/Chrome via Playwright (0 MB VRAM)
+    so client-side JavaScript executes before extracting content.
+    Returns `(final_url, rendered_html, inner_text)`.
+    """
+    from playwright.sync_api import sync_playwright
+    from qwen_ide.web_smoke_test import _launch_browser
+
+    with sync_playwright() as pw:
+        browser = _launch_browser(pw)
+        try:
+            ctx = browser.new_context(
+                viewport={"width": 1280, "height": 800},
+                locale="en-US",
+                user_agent=(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+            )
+            page = ctx.new_page()
+            page.goto(safe_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            try:
+                page.wait_for_load_state("networkidle", timeout=6000)
+            except Exception:
+                pass
+            page.wait_for_timeout(600)
+            final_url = validate_public_url(page.url)
+            rendered_html = page.content() or ""
+            try:
+                inner_text = page.evaluate("() => (document.body && document.body.innerText) ? document.body.innerText : ''") or ""
+            except Exception:
+                inner_text = ""
+            ctx.close()
+            return final_url, rendered_html, str(inner_text).strip()
+        finally:
+            browser.close()
+
+
+def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "auto") -> WebPageResult:
+    """
+    Download a public URL and convert its main content into structured Markdown.
+    `use_browser`:
+      - "auto" (default): fast HTTP fetch first; automatically falls back to headless Playwright
+        browser rendering when client-side JavaScript is required or HTTP returns sparse/blocked HTML.
+      - "always": render directly in headless Playwright browser.
+      - "never": HTTP fetch only.
+    """
     safe_url = validate_public_url(url)
     headers = {
         "User-Agent": USER_AGENT,
@@ -210,43 +285,86 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0) -> WebPageResult:
         "Accept-Language": "en,hu;q=0.9",
     }
 
-    with httpx.Client(follow_redirects=True, timeout=timeout, headers=headers) as client:
-        with client.stream("GET", safe_url) as resp:
-            resp.raise_for_status()
-            # Re-validate final redirect destination against SSRF
-            final_url = validate_public_url(str(resp.url))
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if ctype and not any(
-                t in ctype for t in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
-            ):
-                raise ValueError(f"Unsupported content-type for web ingest: {ctype}")
+    final_url = safe_url
+    title = ""
+    body = ""
+    raw_text = ""
+    ctype = ""
+    rendered_by_browser = False
+    http_error: Exception | None = None
 
-            chunks: list[bytes] = []
-            total = 0
-            for chunk in resp.iter_bytes():
-                total += len(chunk)
-                if total > MAX_DOWNLOAD_BYTES:
-                    raise ValueError(f"Page exceeds maximum size limit ({MAX_DOWNLOAD_BYTES // 1_000_000} MB).")
-                chunks.append(chunk)
+    if use_browser != "always":
+        try:
+            with httpx.Client(follow_redirects=True, timeout=timeout, headers=headers) as client:
+                with client.stream("GET", safe_url) as resp:
+                    resp.raise_for_status()
+                    final_url = validate_public_url(str(resp.url))
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if ctype and not any(
+                        t in ctype for t in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
+                    ):
+                        raise ValueError(f"Unsupported content-type for web ingest: {ctype}")
 
-            raw_bytes = b"".join(chunks)
-            encoding = resp.encoding or "utf-8"
-            raw_text = raw_bytes.decode(encoding, errors="replace")
+                    chunks: list[bytes] = []
+                    total = 0
+                    for chunk in resp.iter_bytes():
+                        total += len(chunk)
+                        if total > MAX_DOWNLOAD_BYTES:
+                            raise ValueError(f"Page exceeds maximum size limit ({MAX_DOWNLOAD_BYTES // 1_000_000} MB).")
+                        chunks.append(chunk)
 
-    if "text/plain" in ctype or "text/markdown" in ctype:
-        title = unquote(urlparse(final_url).path.strip("/").split("/")[-1] or urlparse(final_url).netloc)
-        body = raw_text.strip()
-    else:
-        title, body = html_to_clean_markdown(raw_text, url=final_url)
+                    raw_bytes = b"".join(chunks)
+                    encoding = resp.encoding or "utf-8"
+                    raw_text = raw_bytes.decode(encoding, errors="replace")
+
+            if "text/plain" in ctype or "text/markdown" in ctype:
+                title = unquote(urlparse(final_url).path.strip("/").split("/")[-1] or urlparse(final_url).netloc)
+                body = raw_text.strip()
+            else:
+                title, body = html_to_clean_markdown(raw_text, url=final_url)
+        except Exception as exc:
+            http_error = exc
+
+    need_browser = (
+        use_browser == "always"
+        or (
+            use_browser == "auto"
+            and (
+                http_error is not None
+                or ("text/plain" not in ctype and "text/markdown" not in ctype and _looks_like_js_shell(raw_text, body))
+            )
+        )
+    )
+
+    if need_browser:
+        try:
+            b_final, b_html, b_text = _fetch_html_with_playwright(safe_url, timeout_ms=int(timeout * 1000))
+            b_title, b_body = html_to_clean_markdown(b_html, url=b_final)
+            if len(b_body.strip()) < len(b_text.strip()) * 0.45 and len(b_text.strip()) >= 120:
+                # Trafilatura sometimes drops SPA app content; keep clean visible text from the browser
+                b_body = re.sub(r"\n{3,}", "\n\n", b_text.strip())
+            if len(b_body.strip()) > len(body.strip()):
+                final_url = b_final
+                title = b_title or title
+                body = b_body
+                rendered_by_browser = True
+                http_error = None
+        except Exception:
+            if http_error is not None and not body.strip():
+                raise http_error
+
+    if http_error is not None and not body.strip():
+        raise http_error
 
     if not body or len(body.strip()) < 40:
-        raise ValueError("Could not extract readable text from the page (it may require JavaScript or login).")
+        raise ValueError("Could not extract readable text from the page (it may require login or anti-bot verification).")
 
     fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    fetch_note = f"{fetched_at} (Headless Browser)" if rendered_by_browser else fetched_at
     md = (
         f"# {title}\n\n"
         f"> **Source URL:** {final_url}\n"
-        f"> **Fetched:** {fetched_at}\n\n"
+        f"> **Fetched:** {fetch_note}\n\n"
         f"---\n\n"
         f"{body}\n"
     )
@@ -256,6 +374,7 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0) -> WebPageResult:
         title=title,
         markdown=md,
         chars=len(md),
+        rendered_by_browser=rendered_by_browser,
     )
 
 
@@ -279,20 +398,26 @@ def ingest_url_into_workspace(
     cached = False
     title = ""
     chars = 0
+    md_text = ""
+    rendered_by_browser = False
 
     if target.exists() and not force_refresh:
         existing = target.read_text(encoding="utf-8", errors="ignore")
         if len(existing.strip()) > 60:
             cached = True
+            md_text = existing
             chars = len(existing)
             first_line = existing.splitlines()[0].lstrip("#").strip() if existing.splitlines() else filename
             title = first_line or filename
+            rendered_by_browser = "(Headless Browser)" in existing[:400]
 
     if not cached:
         page = fetch_url_to_markdown(safe_url)
         target.write_text(page.markdown, encoding="utf-8")
+        md_text = page.markdown
         title = page.title
         chars = page.chars
+        rendered_by_browser = page.rendered_by_browser
 
     # Incremental index: only hashes/embeds new or changed files (fast!)
     stats = store.index_workspace(force=False)
@@ -303,4 +428,6 @@ def ingest_url_into_workspace(
         chars=chars,
         cached=cached,
         indexed_chunks=int(stats.get("chunks_indexed", 0) or 0),
+        markdown=md_text,
+        rendered_by_browser=rendered_by_browser,
     )
