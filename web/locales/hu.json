@@ -131,9 +131,11 @@
   "editor_placeholder": "# Válassz ki egy fájlt a bal oldali listából...\n",
   "mode_auto": "✨ Auto",
   "placeholder_auto": "Kérdezz bármit, beszélgess, elemezz dokumentumokat vagy írj kódot (Enter = Futtatás, Shift+Enter = Új sor)...",
-  "refine_running": "🧠 Mélyebb ellenőrzés folyamatban olvasás közben...",
-  "refine_ok": "✓ Mély gondolkodással ellenőrizve",
+  "refine_running": "Mélyebb ellenőrzés folyamatban (Thinking)...",
+  "refine_ok": "✅ Mély gondolkodással ellenőrizve",
   "refine_title": "💡 Mélyebb ellenőrzés — Pontosítás és kiegészítés",
+  "refine_stop": "⏹ Leállítás",
+  "refine_show_thinking": "Gondolatmenet megtekintése ({len} kar.)",
   "route_chat": "💬 Auto → Gyors beszélgetés",
   "route_code": "💻 Auto → Kód IDE",
   "route_doc": "📚 Auto → Dokumentum Motor"

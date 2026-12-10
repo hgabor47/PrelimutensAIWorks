@@ -461,6 +461,61 @@
       flex-direction: column;
       gap: 6px;
     }
+    @keyframes refinePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
+    .refine-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #a78bfa;
+      box-shadow: 0 0 8px rgba(167, 139, 250, 0.75);
+      animation: refinePulse 1.1s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+    .refine-status {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .refine-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .refine-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .refine-details {
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .refine-details summary {
+      cursor: pointer;
+      color: #a78bfa;
+      user-select: none;
+    }
+    .refine-details pre {
+      margin: 6px 0 0;
+      padding: 8px;
+      background: #0b0e16;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      white-space: pre-wrap;
+      max-height: 220px;
+      overflow: auto;
+      color: #cbd5e1;
+      font-size: 11px;
+    }
     .topic-ribbon {
       display: none;
       align-items: center;
@@ -1853,11 +1908,37 @@
       const ctrl = new AbortController();
       refineAbortController = ctrl;
 
+      const t0 = performance.now();
       const footer = document.createElement('div');
       footer.className = 'refine-status';
-      footer.style.cssText = 'margin-top:10px; padding-top:8px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--muted);';
-      footer.textContent = t('refine_running');
+      footer.innerHTML = `<div class="refine-bar">`
+        + `<span class="refine-left"><span class="refine-dot"></span>`
+        + `<span class="refine-label">${escapeHtml(t('refine_running'))}</span>`
+        + `<span class="refine-timer" style="color:#a78bfa; font-variant-numeric:tabular-nums;">0.0s</span></span>`
+        + `<button type="button" class="btn refine-stop-btn" style="padding:2px 8px; font-size:11px;">${escapeHtml(t('refine_stop'))}</button>`
+        + `</div>`;
       cardEl.appendChild(footer);
+
+      const timerEl = footer.querySelector('.refine-timer');
+      const stopBtn = footer.querySelector('.refine-stop-btn');
+      const timerId = setInterval(() => {
+        if (timerEl) timerEl.textContent = `${((performance.now() - t0) / 1000).toFixed(1)}s`;
+      }, 100);
+
+      const cleanupTimer = () => clearInterval(timerId);
+      if (stopBtn) {
+        stopBtn.onclick = () => {
+          cleanupTimer();
+          cancelBackgroundRefine();
+          footer.remove();
+        };
+      }
+
+      const thinkingHtml = (txt) => {
+        if (!txt || !txt.trim()) return '';
+        return `<details class="refine-details"><summary>${escapeHtml(t('refine_show_thinking', { len: txt.length }))}</summary>`
+          + `<pre>${escapeHtml(txt.trim())}</pre></details>`;
+      };
 
       try {
         const res = await fetch('/api/refine', {
@@ -1866,16 +1947,18 @@
           body: JSON.stringify({ question, initial_answer: initialAnswer, mode, lang: currentLang }),
           signal: ctrl.signal,
         });
+        cleanupTimer();
         if (!res.ok) { footer.remove(); return; }
         const data = await res.json();
         if (ctrl.signal.aborted) { footer.remove(); return; }
+        const sec = ((data.elapsed_ms || (performance.now() - t0)) / 1000).toFixed(1);
         if (data.status === 'ok') {
-          footer.style.color = 'var(--green)';
-          footer.textContent = t('refine_ok') + (data.elapsed_ms ? ` (${(data.elapsed_ms / 1000).toFixed(1)}s)` : '');
+          footer.innerHTML = `<div style="color:var(--green); font-weight:600;">${escapeHtml(t('refine_ok'))} <span style="opacity:0.75; font-weight:400;">(${sec}s)</span></div>`
+            + thinkingHtml(data.thinking);
         } else if (data.status === 'refined' && data.refinement) {
-          footer.style.color = '#fbbf24';
-          footer.innerHTML = `<div style="font-weight:700; margin-bottom:6px;">${escapeHtml(t('refine_title'))}</div>`
-            + `<div class="md-content" style="color:var(--text);">${renderMarkdown(data.refinement)}</div>`;
+          footer.innerHTML = `<div style="color:#fbbf24; font-weight:700; margin-bottom:6px;">${escapeHtml(t('refine_title'))} <span style="opacity:0.8; font-weight:400;">(${sec}s)</span></div>`
+            + `<div class="md-content" style="color:var(--text);">${renderMarkdown(data.refinement)}</div>`
+            + thinkingHtml(data.thinking);
           if (docHistory.length > 0) {
             docHistory[docHistory.length - 1].answer += `\n\n---\n**${t('refine_title')}**\n\n${data.refinement}`;
             persistChatHistory();
@@ -1884,8 +1967,10 @@
           footer.remove();
         }
       } catch (_) {
+        cleanupTimer();
         footer.remove();
       } finally {
+        cleanupTimer();
         if (refineAbortController === ctrl) refineAbortController = null;
       }
     }
