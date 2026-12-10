@@ -1976,6 +1976,16 @@
       }
     }
 
+    function renderInlineMd(text) {
+      const s = String(text || '');
+      if (window.marked && typeof window.marked.parseInline === 'function') {
+        return window.marked.parseInline(s, { gfm: true });
+      }
+      return escapeHtml(s)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>');
+    }
+
     function animateInlineCorrectionsOnCard(cardEl, corrections) {
       if (!cardEl || !Array.isArray(corrections) || !corrections.length) return 0;
       const mdEl = cardEl.querySelector('.md-view');
@@ -1985,25 +1995,38 @@
       let rawForClean = cardEl._rawText || '';
       const matchedItems = [];
 
-      // 1) Exact match in raw markdown
+      // 1) Match in raw markdown (exact first, then markdown-formatting-tolerant word regex)
       corrections.forEach((c, idx) => {
         const w = String(c.wrong || '').trim();
         const f = String(c.fixed || '').trim();
         if (!w || !f) return;
+        const ph = `@@INLFIX_${idx}@@`;
+
         if (rawForWrong.includes(w)) {
-          const ph = `@@INLFIX_${idx}@@`;
           rawForWrong = rawForWrong.replace(w, ph);
           rawForClean = rawForClean.replace(w, f);
-          matchedItems.push({ ph, w, f, mode: 'raw' });
+          matchedItems.push({ ph, w, f, matchedRaw: w });
+          return;
+        }
+        // Tolerate **bold**, *italic*, `code` wrappers inside the raw markdown
+        const words = w.split(/\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        if (words.length >= 2) {
+          const mdRe = new RegExp(`(?:\\*{1,2}|_|` + '`' + `)?` + words.join(`(?:\\s|\\*{1,2}|_|` + '`' + `)+`) + `(?:\\*{1,2}|_|` + '`' + `)?`);
+          const m = rawForWrong.match(mdRe);
+          if (m) {
+            rawForWrong = rawForWrong.replace(mdRe, ph);
+            rawForClean = rawForClean.replace(mdRe, f);
+            matchedItems.push({ ph, w, f, matchedRaw: m[0] });
+          }
         }
       });
 
       let wrongHtml = renderMarkdownHtml(rawForWrong);
       let fixedHtml = renderMarkdownHtml(rawForWrong);
 
-      matchedItems.forEach(({ ph, w, f }) => {
-        wrongHtml = wrongHtml.replace(ph, `<span class="inline-flash-wrong">${escapeHtml(w)}</span>`);
-        fixedHtml = fixedHtml.replace(ph, `<span class="inline-flash-fixed">${escapeHtml(f)}</span>`);
+      matchedItems.forEach(({ ph, matchedRaw, f }) => {
+        wrongHtml = wrongHtml.replace(ph, `<span class="inline-flash-wrong">${renderInlineMd(matchedRaw)}</span>`);
+        fixedHtml = fixedHtml.replace(ph, `<span class="inline-flash-fixed">${renderInlineMd(f)}</span>`);
       });
 
       // 2) Fallback: match inside rendered HTML (tolerating inline <strong>/<em>/<code> tags)
@@ -2015,8 +2038,8 @@
           const escW = escapeHtml(w);
           if (wrongHtml.includes(escW)) {
             wrongHtml = wrongHtml.replace(escW, `<span class="inline-flash-wrong">${escW}</span>`);
-            fixedHtml = fixedHtml.replace(escW, `<span class="inline-flash-fixed">${escapeHtml(f)}</span>`);
-            matchedItems.push({ ph: '', w, f, mode: 'html' });
+            fixedHtml = fixedHtml.replace(escW, `<span class="inline-flash-fixed">${renderInlineMd(f)}</span>`);
+            matchedItems.push({ ph: '', w, f, matchedRaw: w });
             return;
           }
           const words = escW.split(/\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -2025,8 +2048,8 @@
             const m = wrongHtml.match(re);
             if (m) {
               wrongHtml = wrongHtml.replace(re, `<span class="inline-flash-wrong">${m[0]}</span>`);
-              fixedHtml = fixedHtml.replace(re, `<span class="inline-flash-fixed">${escapeHtml(f)}</span>`);
-              matchedItems.push({ ph: '', w, f, mode: 'html' });
+              fixedHtml = fixedHtml.replace(re, `<span class="inline-flash-fixed">${renderInlineMd(f)}</span>`);
+              matchedItems.push({ ph: '', w, f, matchedRaw: w });
             }
           }
         });
@@ -2034,9 +2057,9 @@
 
       if (!matchedItems.length) return 0;
 
-      // Persist clean fixed text immediately for history / copy / next-turn context
+      // Persist clean fixed text immediately for MD Source / MD Preview toggle / history / copy
       cardEl._rawText = rawForClean;
-      const preEl = cardEl.querySelector('.md-source');
+      const preEl = cardEl.querySelector('pre');
       if (preEl) preEl.textContent = rawForClean;
       if (docHistory.length > 0) {
         docHistory[docHistory.length - 1].answer = rawForClean;
@@ -2046,11 +2069,17 @@
       // Phase 1 (0 - 850ms): red flash + strikethrough on the wrong sentence
       mdEl.innerHTML = wrongHtml;
 
-      // Phase 2 (850ms): swap in corrected text with green highlight that smoothly fades over 2.8s
+      // Phase 2 (850ms): swap in corrected markdown with green highlight that smoothly fades over 2.8s
       setTimeout(() => {
         if (!mdEl.isConnected) return;
         mdEl.innerHTML = fixedHtml;
       }, 850);
+
+      // Phase 3 (3.7s): re-render clean final markdown once fade animation finishes
+      setTimeout(() => {
+        if (!mdEl.isConnected || cardEl._viewMode !== 'preview') return;
+        mdEl.innerHTML = renderMarkdownHtml(cardEl._rawText);
+      }, 3700);
 
       return matchedItems.length;
     }
