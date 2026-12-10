@@ -128,5 +128,13 @@
   "thinking_summary": "Show reasoning trace ({len} chars)",
   "no_hits": "(No hits)",
   "no_changes": "(No changes)",
-  "editor_placeholder": "# Select a file from the left sidebar...\n"
+  "editor_placeholder": "# Select a file from the left sidebar...\n",
+  "mode_auto": "✨ Auto",
+  "placeholder_auto": "Ask anything, chat, analyze documents, or describe a coding task (Enter = Run, Shift+Enter = New line)...",
+  "refine_running": "🧠 Deep check in progress while you read...",
+  "refine_ok": "✓ Verified by deep thinking",
+  "refine_title": "💡 Deep Check — Addendum & Refinement",
+  "route_chat": "💬 Auto → Fast Chat",
+  "route_code": "💻 Auto → Code IDE",
+  "route_doc": "📚 Auto → Document Engine"
 }

@@ -191,6 +191,7 @@ class LocalLLMClient:
         schema: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2048,
+        enable_thinking: bool | None = None,
     ) -> tuple[T, LLMResponse]:
         """Call LLM with JSON Schema enforcement, reasoning-model headroom, and empty-content auto-retry."""
         # Tell reasoning models (Qwen 4 / DeepSeek-R1) the exact JSON schema keys so they don't waste tokens guessing
@@ -203,13 +204,14 @@ class LocalLLMClient:
         else:
             prompt_with_schema = user_prompt
 
-        effective_max = max(max_tokens, 2048)
+        effective_max = max(max_tokens, 2048) if enable_thinking is not False else max(max_tokens, 256)
         res = await self.complete(
             static_system_prefix=static_system_prefix,
             user_prompt=prompt_with_schema,
             temperature=temperature,
             max_tokens=effective_max,
             json_schema_model=schema,
+            enable_thinking=enable_thinking,
         )
         def _try_parse(content: str) -> T | None:
             if not content.strip():

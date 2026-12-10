@@ -214,6 +214,24 @@ class DocRunRequest(BaseModel):
     lang: str = "en"
 
 
+class AutoRunRequest(BaseModel):
+    message: str
+    active_file: str | None = None
+    active_code: str | None = None
+    history: list[dict[str, Any]] = []
+    plan_path: str | None = None
+    milestone_id: int | None = None
+    bypass_cache: bool = False
+    lang: str = "en"
+
+
+class RefineRequest(BaseModel):
+    question: str
+    initial_answer: str
+    mode: str = "chat"
+    lang: str = "en"
+
+
 def _safe_resolve(rel_path: str) -> Path:
     base = runtime.settings.workspace_dir.resolve()
     target = (base / rel_path).resolve()
@@ -610,6 +628,35 @@ async def run_doc_api(req: DocRunRequest) -> StreamingResponse:
             )
         ),
         media_type="text/event-stream",
+    )
+
+
+@app.post("/api/run/auto")
+async def run_auto_api(req: AutoRunRequest) -> StreamingResponse:
+    return StreamingResponse(
+        _sse_stream(
+            runtime.orchestrator.run_unified_pipeline(
+                message=req.message,
+                active_file=req.active_file,
+                active_code=req.active_code,
+                history=req.history,
+                plan_path=req.plan_path,
+                milestone_id=req.milestone_id,
+                bypass_cache=req.bypass_cache,
+                lang=req.lang,
+            )
+        ),
+        media_type="text/event-stream",
+    )
+
+
+@app.post("/api/refine")
+async def refine_answer_api(req: RefineRequest) -> dict[str, Any]:
+    return await runtime.orchestrator.refine_answer(
+        question=req.question,
+        initial_answer=req.initial_answer,
+        mode=req.mode,
+        lang=req.lang,
     )
 
 

@@ -1136,3 +1136,57 @@ def test_web_smoke_test_mjs_mime_mapping():
     assert _SilentHTTPHandler.extensions_map[".mjs"].startswith("text/javascript")
     assert _SilentHTTPHandler.extensions_map[".js"].startswith("text/javascript")
     assert _SilentHTTPHandler.extensions_map[".wasm"] == "application/wasm"
+
+
+@pytest.mark.asyncio
+async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
+    from qwen_ide.config import Settings
+    from qwen_ide.hybrid_store import HybridStore
+    from qwen_ide.llm_client import LLMResponse
+    from qwen_ide.orchestrator import OpusOrchestrator, UnifiedRoute
+
+    # Empty workspace -> Auto router must safely pick `chat` (never `doc`), stream fast System 1, and support System 2 refine
+    settings = Settings(workspace_dir=tmp_path)
+    store = HybridStore(settings)
+    store.index_workspace(force=True)
+
+    class _ChatRefineLLM:
+        def __init__(self) -> None:
+            self.stream_thinking: list[bool | None] = []
+            self.refine_calls = 0
+
+        async def complete_structured(self, static_system_prefix, user_prompt, schema, temperature=0.0, max_tokens=256, enable_thinking=None):
+            assert schema is UnifiedRoute
+            # Even if router mistakenly suggests `doc` on empty workspace, guardrail forces `chat`
+            return UnifiedRoute(target="doc", reason="test"), LLMResponse("{}", "", 20, 10, 0, 5, 100.0)
+
+        async def complete_stream(self, static_system_prefix, user_prompt, temperature=0.45, max_tokens=2048, enable_thinking=None):
+            self.stream_thinking.append(enable_thinking)
+            yield {"type": "delta", "text": "Fast System-1 answer."}
+            yield {"type": "final", "response": LLMResponse("Fast System-1 answer.", "", 40, 10, 0, 12, 90.0)}
+
+        async def complete(self, static_system_prefix, user_prompt, temperature=0.15, max_tokens=2048, enable_thinking=None):
+            self.refine_calls += 1
+            if self.refine_calls == 1:
+                return LLMResponse("OK", "Checked carefully, all good.", 60, 20, 40, 50, 90.0)
+            return LLMResponse("- Extra edge case: watch out for timeouts.", "Found edge case.", 60, 30, 40, 60, 90.0)
+
+    llm = _ChatRefineLLM()
+    orch = OpusOrchestrator(settings, store, llm)
+    events = [ev async for ev in orch.run_unified_pipeline("Explain WebSockets briefly")]
+
+    route_ev = next(e for e in events if e.get("type") == "route")
+    done_ev = next(e for e in events if e.get("type") == "done")
+    assert route_ev["target"] == "chat"
+    assert llm.stream_thinking == [False]
+    assert done_ev["mode"] == "chat"
+    assert done_ev["can_refine"] is True
+    assert "Fast System-1 answer." in done_ev["answer"]
+
+    r_ok = await orch.refine_answer("Explain WebSockets", done_ev["answer"], mode="chat", lang="en")
+    assert r_ok["status"] == "ok"
+    assert r_ok["refinement"] == ""
+
+    r_ref = await orch.refine_answer("Explain WebSockets", done_ev["answer"], mode="chat", lang="en")
+    assert r_ref["status"] == "refined"
+    assert "timeouts" in r_ref["refinement"]

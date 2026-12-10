@@ -570,7 +570,8 @@
     <span id="kv-badge" class="badge kv" data-i18n="kv_cache_empty">KV Cache: —</span>
     <div class="spacer"></div>
     <div class="mode-switch">
-      <button id="mode-code" class="active" onclick="setMode('code')" data-i18n="mode_code">Code IDE</button>
+      <button id="mode-auto" class="active" onclick="setMode('auto')" data-i18n="mode_auto">✨ Auto</button>
+      <button id="mode-code" onclick="setMode('code')" data-i18n="mode_code">Code IDE</button>
       <button id="mode-doc" onclick="setMode('doc')" data-i18n="mode_doc">Document Engine</button>
     </div>
     <button id="auto-idx-btn" class="btn" onclick="toggleAutoIndex()">Auto-Index: ON</button>
@@ -745,10 +746,11 @@
     let editor = null;
     let diffEditor = null;
     let activeFile = null;
-    let currentMode = 'code';
+    let currentMode = 'auto';
     let activeProposal = null;
     let pendingProposals = [];
     let currentConfig = {};
+    let refineAbortController = null;
 
     // --- External File i18n Engine (default: 'en', switchable to 'hu' via /locales/{lang}.json) ---
     let currentLang = localStorage.getItem('qwen_ide_lang') || 'en';
@@ -805,7 +807,7 @@
       if (btnHu) btnHu.className = currentLang === 'hu' ? 'active' : '';
 
       const ta = document.getElementById('task-input');
-      if (ta) ta.placeholder = currentMode === 'doc' ? t('placeholder_doc') : t('placeholder_code');
+      if (ta) ta.placeholder = currentMode === 'doc' ? t('placeholder_doc') : (currentMode === 'code' ? t('placeholder_code') : t('placeholder_auto'));
       const edBtn = document.getElementById('toggle-editor-btn');
       if (edBtn) edBtn.textContent = editorCollapsed ? t('file_view_hidden') : t('file_view');
     }
@@ -1026,7 +1028,15 @@
     let lastAskedQuestion = '';
     let activeRunAbortController = null;
 
+    function cancelBackgroundRefine() {
+      if (refineAbortController) {
+        try { refineAbortController.abort(); } catch (_) {}
+        refineAbortController = null;
+      }
+    }
+
     function stopPipeline() {
+      cancelBackgroundRefine();
       if (activeRunAbortController) {
         activeRunAbortController.abort();
       }
@@ -1308,15 +1318,17 @@
 
     function setMode(m) {
       currentMode = m;
+      const bAuto = document.getElementById('mode-auto');
+      if (bAuto) bAuto.className = m === 'auto' ? 'active' : '';
       document.getElementById('mode-code').className = m === 'code' ? 'active' : '';
       document.getElementById('mode-doc').className = m === 'doc' ? 'active' : '';
-      document.getElementById('task-input').placeholder = m === 'code'
-        ? t('placeholder_code')
-        : t('placeholder_doc');
-      // In Document mode, collapse the editor by default and hide code-only toolbar buttons
+      document.getElementById('task-input').placeholder = m === 'doc'
+        ? t('placeholder_doc')
+        : (m === 'code' ? t('placeholder_code') : t('placeholder_auto'));
+      // Show code toolbar in auto/code modes; keep editor collapsed unless a file is open
       const codeActions = document.getElementById('code-only-actions');
-      if (codeActions) codeActions.style.display = (m === 'code') ? 'inline-flex' : 'none';
-      setEditorCollapsed(m === 'doc');
+      if (codeActions) codeActions.style.display = (m === 'doc') ? 'none' : 'inline-flex';
+      if (m === 'doc' || !activeFile) setEditorCollapsed(true);
       renderTopicAndHistory();
       loadMaps();
     }
@@ -1607,7 +1619,11 @@
         document.getElementById('task-input').value = '';
       }
 
-      const endpoint = (currentMode === 'doc' && !milestoneOpts) ? '/api/run/doc' : '/api/run/code';
+      cancelBackgroundRefine();
+      const useAuto = (currentMode === 'auto' && !milestoneOpts);
+      const endpoint = useAuto
+        ? '/api/run/auto'
+        : ((currentMode === 'doc' && !milestoneOpts) ? '/api/run/doc' : '/api/run/code');
       const compactHistory = docHistory.slice(-4).map(h => ({
         question: h.question,
         topic: h.topic,
@@ -1615,9 +1631,18 @@
         files: h.files || [],
         memo_path: h.memo_path || ''
       }));
-      const body = (currentMode === 'doc' && !milestoneOpts)
-        ? { question: input, active_file: activeFile, history: compactHistory, bypass_cache: !!bypassCache, lang: currentLang }
-        : {
+      const body = useAuto
+        ? {
+            message: input,
+            active_file: activeFile,
+            active_code: (activeFile && monacoEditor) ? monacoEditor.getValue() : null,
+            history: compactHistory,
+            bypass_cache: !!bypassCache,
+            lang: currentLang,
+          }
+        : ((currentMode === 'doc' && !milestoneOpts)
+          ? { question: input, active_file: activeFile, history: compactHistory, bypass_cache: !!bypassCache, lang: currentLang }
+          : {
             task: input,
             active_file: activeFile,
             active_code: editor ? editor.getValue() : null,
@@ -1827,8 +1852,57 @@
           row.appendChild(btnOpen);
           finalCardEl.appendChild(row);
         }
+        if (finalCardEl && ev.can_refine && ev.answer) {
+          startBackgroundRefine(lastAskedQuestion, ev.answer, ev.mode || 'chat', finalCardEl);
+        }
+      } else if (ev.type === 'route') {
+        const key = ev.target === 'doc' ? 'route_doc' : (ev.target === 'code' ? 'route_code' : 'route_chat');
+        const label = t(key) + (ev.reason ? ` — ${ev.reason}` : '');
+        addCard('AUTO ROUTER', label, 'internal');
       } else if (ev.type === 'error') {
         addCard(t('card_error'), ev.message, 'err');
+      }
+    }
+
+    async function startBackgroundRefine(question, initialAnswer, mode, cardEl) {
+      cancelBackgroundRefine();
+      const ctrl = new AbortController();
+      refineAbortController = ctrl;
+
+      const footer = document.createElement('div');
+      footer.className = 'refine-status';
+      footer.style.cssText = 'margin-top:10px; padding-top:8px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--muted);';
+      footer.textContent = t('refine_running');
+      cardEl.appendChild(footer);
+
+      try {
+        const res = await fetch('/api/refine', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, initial_answer: initialAnswer, mode, lang: currentLang }),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) { footer.remove(); return; }
+        const data = await res.json();
+        if (ctrl.signal.aborted) { footer.remove(); return; }
+        if (data.status === 'ok') {
+          footer.style.color = 'var(--green)';
+          footer.textContent = t('refine_ok') + (data.elapsed_ms ? ` (${(data.elapsed_ms / 1000).toFixed(1)}s)` : '');
+        } else if (data.status === 'refined' && data.refinement) {
+          footer.style.color = '#fbbf24';
+          footer.innerHTML = `<div style="font-weight:700; margin-bottom:6px;">${escapeHtml(t('refine_title'))}</div>`
+            + `<div class="md-content" style="color:var(--text);">${renderMarkdown(data.refinement)}</div>`;
+          if (docHistory.length > 0) {
+            docHistory[docHistory.length - 1].answer += `\n\n---\n**${t('refine_title')}**\n\n${data.refinement}`;
+            persistChatHistory();
+          }
+        } else {
+          footer.remove();
+        }
+      } catch (_) {
+        footer.remove();
+      } finally {
+        if (refineAbortController === ctrl) refineAbortController = null;
       }
     }
 

@@ -120,6 +120,14 @@ class TableSQLQuery(BaseModel):
     explanation: str = Field(default="", description="1-sentence explanation of what the query computes")
 
 
+class UnifiedRoute(BaseModel):
+    target: str = Field(
+        default="chat",
+        description="One of: 'chat' (general conversation, Q&A, no workspace files needed), 'code' (programming, software design, creating/editing/debugging code or apps), 'doc' (searching, summarizing, counting, or SQL-querying workspace documents/PDFs/Word/Excel/web articles)",
+    )
+    reason: str = Field(default="", description="Short 1-sentence reason for the routing decision")
+
+
 class CodeIntent(BaseModel):
     mode: str = Field(
         description=(
@@ -716,6 +724,7 @@ class OpusOrchestrator:
                 user_prompt=discuss_user,
                 temperature=0.4,
                 max_tokens=2048,
+                **_thinking_kwargs(self.llm.complete_stream, False),
             ):
                 if chunk.get("type") == "delta":
                     chunk_txt = str(chunk.get("text") or "")
@@ -756,6 +765,7 @@ class OpusOrchestrator:
                         user_prompt=memo_user,
                         temperature=0.1,
                         max_tokens=320,
+                        **_thinking_kwargs(self.llm.complete, False),
                     )
                     bullets = memo_llm.content.strip() or f"- {full_answer[:500]}"
                 except Exception:
@@ -786,6 +796,7 @@ class OpusOrchestrator:
                 "memo_path": memo_rel_path,
                 "answer": full_answer,
                 "summary": topic_label,
+                "can_refine": bool(full_answer),
                 "proposals": [],
                 "files": [memo_rel_path] if memo_rel_path else [],
                 "state": self.state.read(),
@@ -1926,3 +1937,227 @@ class OpusOrchestrator:
             "standalone_query": effective_query,
             "files": candidate_files[:5],
         }
+
+    # ==========================================================================
+    # UNIFIED AUTO-ROUTER + FAST CHAT (System 1) + BACKGROUND REFINER (System 2)
+    # ==========================================================================
+
+    async def run_chat_pipeline(
+        self,
+        message: str,
+        history: list[dict[str, Any]] | None = None,
+        lang: str = "en",
+    ) -> AsyncIterator[dict[str, Any]]:
+        """
+        System-1 Fast Chat Mode (zero file edits, zero RAG noise, instant No-Think streaming).
+        Works even in an empty workspace; sets `can_refine: True` so the UI can run
+        a non-intrusive System-2 thinking verification while the user reads.
+        """
+        yield {
+            "type": "phase",
+            "phase": "chat",
+            "message": _t(lang, "💬 Fast Chat (instant response)...", "💬 Gyors beszélgetés (azonnali válasz)..."),
+        }
+        out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
+        ws_abs = str(self.settings.workspace_dir.resolve())
+        os_name = platform.system()
+        chat_sys = (
+            "You are PrelimutensAIWorks, a sharp, helpful, concise local AI assistant and senior engineer. "
+            f"Respond clearly and directly in {out_lang_name} (or match the user's language). "
+            f"Local environment: OS={os_name}, Workspace=`{ws_abs}`."
+        )
+        recent_hist = (history or [])[-5:]
+        hist_lines: list[str] = []
+        for h in recent_hist:
+            q = str(h.get("question") or "").strip()
+            s = str(h.get("summary") or "").strip()[:320]
+            if q:
+                hist_lines.append(f"User: {q}\nAssistant: {s}")
+        chat_user = (
+            ("## Recent Conversation\n" + "\n\n".join(hist_lines) + "\n\n") if hist_lines else ""
+        ) + f"## User Message\n{message}"
+
+        chunks: list[str] = []
+        stream_res: LLMResponse | None = None
+        async for chunk in self.llm.complete_stream(
+            static_system_prefix=chat_sys,
+            user_prompt=chat_user,
+            temperature=0.45,
+            max_tokens=2048,
+            **_thinking_kwargs(self.llm.complete_stream, False),
+        ):
+            if chunk.get("type") == "delta":
+                txt = str(chunk.get("text") or "")
+                if txt:
+                    chunks.append(txt)
+                    yield {"type": "answer_delta", "delta": txt}
+            elif chunk.get("type") == "final":
+                resp_obj = chunk.get("response")
+                if isinstance(resp_obj, LLMResponse):
+                    stream_res = resp_obj
+
+        full_answer = "".join(chunks).strip()
+        if not full_answer and stream_res is not None and stream_res.content:
+            full_answer = stream_res.content.strip()
+        if stream_res is not None:
+            yield self._telemetry_event("chat", stream_res)
+
+        yield {
+            "type": "done",
+            "mode": "chat",
+            "answer": full_answer,
+            "summary": message[:80],
+            "can_refine": bool(full_answer),
+            "proposals": [],
+            "files": [],
+        }
+
+    async def run_unified_pipeline(
+        self,
+        message: str,
+        active_file: str | None = None,
+        active_code: str | None = None,
+        history: list[dict[str, Any]] | None = None,
+        plan_path: str | None = None,
+        milestone_id: int | None = None,
+        bypass_cache: bool = False,
+        lang: str = "en",
+    ) -> AsyncIterator[dict[str, Any]]:
+        """
+        Single unified Auto-Router: automatically picks `chat`, `code`, or `doc`
+        based on workspace contents, active file, and user intent — no manual toggle needed.
+        """
+        target = "chat"
+        reason = ""
+
+        # Explicit milestone execution always goes to code pipeline
+        if plan_path and milestone_id is not None:
+            target = "code"
+            reason = f"Executing milestone M{milestone_id}"
+        else:
+            all_indexed = self.store.get_indexed_files()
+            doc_hashes = self.store.get_doc_file_hashes()
+            doc_count = len(doc_hashes)
+            code_count = max(0, len(all_indexed) - doc_count)
+            has_urls = bool(extract_urls(message))
+
+            # Fast No-Think structured routing (< 0.3s on Qwen 4)
+            route_sys = (
+                "You are a fast intent router for PrelimutensAIWorks. Choose the single best pipeline:\n"
+                "- `chat`: general conversation, greetings, conceptual Q&A, brainstorming when no workspace files or code edits are requested.\n"
+                "- `code`: creating/writing/editing/debugging/planning software, games, scripts, websites, or working on code files.\n"
+                "- `doc`: searching, summarizing, counting, or running SQL/analytics on workspace documents (PDF, DOCX, XLSX, CSV, Markdown, or pasted web URLs).\n"
+                "Rules: If doc_count == 0 and no URL is pasted, NEVER choose `doc`. Keep reason to 1 short sentence."
+            )
+            route_user = (
+                f"Workspace stats: code_files={code_count}, doc_files={doc_count}, active_file={active_file or '(none)'}, has_urls={has_urls}\n"
+                f"User message: {message[:600]}"
+            )
+            try:
+                routed, _r_res = await self.llm.complete_structured(
+                    static_system_prefix=route_sys,
+                    user_prompt=route_user,
+                    schema=UnifiedRoute,
+                    temperature=0.0,
+                    max_tokens=256,
+                    **_thinking_kwargs(self.llm.complete_structured, False),
+                )
+                cand = (routed.target or "chat").strip().lower()
+                if cand in ("chat", "code", "doc"):
+                    target = cand
+                reason = routed.reason or ""
+            except Exception:
+                # Deterministic fallback if router fails
+                if doc_count > 0 and code_count == 0:
+                    target = "doc"
+                elif code_count > 0:
+                    target = "code"
+                else:
+                    target = "chat"
+                reason = "Fallback heuristic routing"
+
+            # Guardrail: never route to `doc` when there are zero documents and no URLs
+            if target == "doc" and doc_count == 0 and not has_urls:
+                target = "chat"
+                reason = "No indexed documents in workspace; using fast chat."
+
+        yield {"type": "route", "target": target, "reason": reason}
+
+        if target == "chat":
+            async for ev in self.run_chat_pipeline(message=message, history=history, lang=lang):
+                yield ev
+        elif target == "doc":
+            async for ev in self.run_doc_pipeline(
+                question=message,
+                active_file=active_file,
+                history=history,
+                bypass_cache=bypass_cache,
+                lang=lang,
+            ):
+                yield ev
+        else:
+            async for ev in self.run_code_pipeline(
+                task=message,
+                active_file=active_file,
+                active_code=active_code,
+                history=history,
+                plan_path=plan_path,
+                milestone_id=milestone_id,
+                lang=lang,
+            ):
+                yield ev
+
+    async def refine_answer(
+        self,
+        question: str,
+        initial_answer: str,
+        mode: str = "chat",
+        lang: str = "en",
+    ) -> dict[str, Any]:
+        """
+        System-2 Background Verifier: runs WITH full model thinking while the user reads the
+        fast System-1 answer. Returns `status='ok'` if accurate, or `status='refined'` with
+        a concise addendum/correction (never overwrites the text the user is reading).
+        """
+        if not initial_answer.strip():
+            return {"status": "ok", "refinement": "", "thinking": "", "elapsed_ms": 0}
+
+        out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
+        ref_sys = (
+            "You are a rigorous System-2 reviewer verifying a fast initial answer while the user reads it.\n"
+            f"Respond strictly in {out_lang_name}.\n"
+            "Inspect the initial answer carefully for factual errors, subtle bugs, missing key trade-offs, "
+            "or a significantly better recommendation.\n"
+            "- If the initial answer is already accurate, solid, and helpful, reply ONLY with the exact word: OK\n"
+            "- Otherwise, write ONLY a concise, high-signal addendum/correction (2-5 short bullet points or 1 short paragraph). "
+            "Do NOT repeat what the initial answer already got right."
+        )
+        ref_user = (
+            f"Mode: {mode}\n"
+            f"## User Question\n{question[:1500]}\n\n"
+            f"## Fast Initial Answer\n{initial_answer[:4000]}"
+        )
+        try:
+            res = await self.llm.complete(
+                static_system_prefix=ref_sys,
+                user_prompt=ref_user,
+                temperature=0.15,
+                max_tokens=2048,
+            )
+            txt = (res.content or "").strip()
+            cleaned_upper = txt.strip(" .!*`\n\r").upper()
+            if not txt or cleaned_upper == "OK" or (cleaned_upper.startswith("OK") and len(txt) <= 12):
+                return {
+                    "status": "ok",
+                    "refinement": "",
+                    "thinking": res.thinking,
+                    "elapsed_ms": res.elapsed_ms,
+                }
+            return {
+                "status": "refined",
+                "refinement": txt,
+                "thinking": res.thinking,
+                "elapsed_ms": res.elapsed_ms,
+            }
+        except Exception as exc:
+            return {"status": "error", "refinement": "", "error": str(exc), "thinking": "", "elapsed_ms": 0}
