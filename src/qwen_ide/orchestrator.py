@@ -30,6 +30,7 @@ from qwen_ide.web_ingest import (
     extract_urls,
     ingest_google_news_into_workspace,
     ingest_url_into_workspace,
+    ingest_web_search_into_workspace,
     list_recent_cached_links,
     normalize_news_country,
     resolve_cached_link,
@@ -198,6 +199,19 @@ class UnifiedRoute(BaseModel):
     news_country: str = Field(
         default="",
         description="2-letter ISO-3166 country code if user asks about a specific country's news (e.g. 'HU', 'US', 'DE', 'GB', 'FR', 'JP'); empty string to use the user's local default country.",
+    )
+    web_search: bool = Field(
+        default=False,
+        description=(
+            "DEFAULT: False. Set True ONLY if target=='chat', news_search==False, AND answering requires live, changing, "
+            "or location-specific real-world data from a specialized webpage (e.g. weather, sunrise/sunset, exchange rates, "
+            "stock/crypto prices, timetables, opening hours, latest release versions, live facts). "
+            "Leave False for timeless general knowledge, math, definitions, coding concepts, or greetings."
+        ),
+    )
+    web_query: str = Field(
+        default="",
+        description="Concise 2-6 word web search query (including city/location if relevant, e.g. 'napkelte Budapest december') when web_search=True; empty otherwise.",
     )
 
 
@@ -2359,9 +2373,10 @@ class OpusOrchestrator:
                 "- `shell`: Windows system/machine queries (free disk space, RAM, CPU, GPU, running processes, open ports, IP/network, directory listing) OR opening/launching a local file, folder, generated HTML/app, or program (e.g. 'start C:\\...\\countdown.html', 'nyisd meg a countdown.html-t', 'mennyi hely van a C meghajtón').\n"
                 "STRICT GUARDRAILS:\n"
                 "- If doc_count == 0 and no URL is pasted, NEVER choose `doc`.\n"
-                "- If target is `code`, `doc`, or `shell`, `fetch_urls` MUST be `[]` and `news_search` MUST be `false` (never fetch web/news for coding, local document, or shell tasks).\n"
-                "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls` and keep `news_search=false`.\n"
-                "- `news_search` DEFAULTS TO `false`. Set `news_search=true` ONLY when target=='chat', no URL/cached-link answers it, AND the question clearly requires press/news articles: either (1) user explicitly asks for news/headlines, OR (2) user asks about a specific journalistic story (politics, economy, business, sports, crime, public events covered by news media; add `after:YYYY-MM-DD before:YYYY-MM-DD` for a specific past timeframe). For anything else where the answer does not come from news articles, keep `news_search=false`."
+                "- If target is `code`, `doc`, or `shell`, `fetch_urls` MUST be `[]` and `news_search` and `web_search` MUST be `false` (never fetch web/news for coding, local document, or shell tasks).\n"
+                "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls` and keep `news_search=false` and `web_search=false`.\n"
+                "- `news_search` DEFAULTS TO `false`. Set `news_search=true` ONLY when target=='chat', no URL/cached-link answers it, AND the question clearly requires press/news articles: either (1) user explicitly asks for news/headlines, OR (2) user asks about a specific journalistic story (politics, economy, business, sports, crime, public events covered by news media; add `after:YYYY-MM-DD before:YYYY-MM-DD` for a specific past timeframe).\n"
+                "- `web_search` DEFAULTS TO `false`. Set `web_search=true` (and `news_search=false`) ONLY when target=='chat', no URL/cached-link answers it, AND answering requires live, changing, or location-specific external webpage data (weather, sunrise/sunset, exchange rates, prices, timetables, opening hours, latest versions). For timeless knowledge or general chat, keep BOTH `news_search=false` and `web_search=false`."
             )
             route_user = (
                 f"[{format_live_time_line()}] Default news country: {default_country}\n"
@@ -2460,6 +2475,55 @@ class OpusOrchestrator:
                                 web_blocks.append(f"### {n_res.title} (`{n_res.rel_path}`)\n{news_md[:10000]}")
                         except Exception as exc:
                             yield {"type": "web_ingest_error", "url": f"google-news:{gl}", "message": str(exc)}
+
+                    # Controlled 0-API-key Web Search + 1-step top target page fetch (live non-news facts: weather, sunrise, rates, etc.)
+                    if not web_blocks and bool(routed.web_search):
+                        gl, _hl = normalize_news_country(routed.news_country, default_country=default_country)
+                        wq = (routed.web_query or message).strip()[:160]
+                        yield {
+                            "type": "phase",
+                            "phase": "web_ingest",
+                            "message": _t(
+                                lang,
+                                f"🔎 Searching web & opening top page ({gl}): {wq}",
+                                f"🔎 Webes keresés és céloldal letöltése ({gl}): {wq}",
+                            ),
+                        }
+                        try:
+                            s_res, top_res = await asyncio.to_thread(
+                                ingest_web_search_into_workspace,
+                                wq,
+                                self.settings.workspace_dir,
+                                self.store,
+                                gl,
+                            )
+                            yield {
+                                "type": "web_ingested",
+                                "url": s_res.url,
+                                "path": s_res.rel_path,
+                                "title": s_res.title,
+                                "chars": s_res.chars,
+                                "cached": s_res.cached,
+                                "rendered_by_browser": False,
+                            }
+                            s_md = (s_res.markdown or "").split("\n## Extracted Links", 1)[0].strip()
+                            if s_md:
+                                web_blocks.append(f"### {s_res.title} (`{s_res.rel_path}`)\n{s_md[:4500]}")
+                            if top_res is not None:
+                                yield {
+                                    "type": "web_ingested",
+                                    "url": top_res.url,
+                                    "path": top_res.rel_path,
+                                    "title": top_res.title,
+                                    "chars": top_res.chars,
+                                    "cached": top_res.cached,
+                                    "rendered_by_browser": top_res.rendered_by_browser,
+                                }
+                                top_md = (top_res.markdown or "").split("\n## Extracted Links", 1)[0].strip()
+                                if top_md:
+                                    web_blocks.append(f"### {top_res.title} (`{top_res.rel_path}`)\n{top_md[:8500]}")
+                        except Exception as exc:
+                            yield {"type": "web_ingest_error", "url": f"web-search:{gl}", "message": str(exc)}
 
                     if web_blocks:
                         combined_web = "\n\n---\n\n".join(web_blocks)[:14000]

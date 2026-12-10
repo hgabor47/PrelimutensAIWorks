@@ -1567,3 +1567,103 @@ def test_api_shell_run_endpoint():
         assert d_ok["ok"] is True
         assert d_ok["returncode"] == 0
         assert len(d_ok["stdout"]) >= 10
+
+
+def test_web_search_rss_url_builder_and_parser():
+    from qwen_ide.web_ingest import build_web_search_rss_url, parse_web_search_rss
+
+    url = build_web_search_rss_url("napkelte Budapest", country="HU")
+    assert url == "https://www.bing.com/search?q=napkelte+Budapest&format=rss&cc=HU&setlang=hu"
+
+    sample_xml = """<?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Napkelte és napnyugta - Budapest</title>
+        <link>https://sussfelnap.hu/napkelte-es-napnyugta/Budapest/</link>
+        <description>December 10-én a napkelte Budapesten 07:25-kor van.</description>
+      </item>
+      <item>
+        <title>Napkelte és napnyugta - Budapest (dup)</title>
+        <link>https://sussfelnap.hu/napkelte-es-napnyugta/Budapest/</link>
+        <description>Duplicate URL should be skipped.</description>
+      </item>
+      <item>
+        <title>Budapest napkelte december</title>
+        <link>https://www.napkelte.com/</link>
+        <description>Pontos napkelte és napnyugta táblázat.</description>
+      </item>
+    </channel></rss>
+    """
+    items = parse_web_search_rss(sample_xml, max_items=5)
+    assert len(items) == 2
+    assert items[0].link == "https://sussfelnap.hu/napkelte-es-napnyugta/Budapest/"
+    assert "07:25" in items[0].snippet
+    assert items[1].link == "https://www.napkelte.com/"
+
+
+@pytest.mark.asyncio
+async def test_unified_router_controlled_web_search_with_top_page(tmp_path: Path, monkeypatch):
+    from qwen_ide.config import Settings
+    from qwen_ide.hybrid_store import HybridStore
+    from qwen_ide.llm_client import LLMResponse
+    from qwen_ide import orchestrator as orch_mod
+    from qwen_ide.orchestrator import OpusOrchestrator, UnifiedRoute
+    from qwen_ide.web_ingest import WebIngestResult
+
+    settings = Settings(workspace_dir=tmp_path)
+    store = HybridStore(settings)
+    store.index_workspace(force=True)
+
+    calls: list[tuple[str, str]] = []
+
+    def _fake_web_search(query, workspace_dir, store_obj, country="HU", max_items=8, fetch_top_page=True):
+        calls.append((query, country))
+        s_res = WebIngestResult(
+            url="https://www.bing.com/search?q=napkelte+Budapest&format=rss",
+            rel_path="_web_cache/2026-12-10__web_search_hu_napkelte.md",
+            title="Web Search (HU): napkelte Budapest",
+            chars=120,
+            cached=False,
+            markdown="# [2026-12-10] Web Search (HU): napkelte Budapest\n\n1. **Süssfelnap** (`sussfelnap.hu`)",
+        )
+        top_res = WebIngestResult(
+            url="https://sussfelnap.hu/napkelte-es-napnyugta/Budapest/",
+            rel_path="_web_cache/2026-12-10__sussfelnap_hu_budapest.md",
+            title="Napkelte Budapest",
+            chars=240,
+            cached=False,
+            markdown="# [2026-12-10] Napkelte Budapest\n\nMa (december 10.) Budapesten a napkelte pontosan **07:25**-kor van.",
+        )
+        return s_res, top_res
+
+    monkeypatch.setattr(orch_mod, "ingest_web_search_into_workspace", _fake_web_search)
+
+    class _WebSearchLLM:
+        def __init__(self) -> None:
+            self.seen_prompts: list[str] = []
+
+        async def complete_structured(self, static_system_prefix, user_prompt, schema, temperature=0.0, max_tokens=320, enable_thinking=None):
+            if schema is UnifiedRoute:
+                return UnifiedRoute(
+                    target="chat",
+                    reason="sunrise time needs live webpage",
+                    news_search=False,
+                    web_search=True,
+                    web_query="napkelte Budapest",
+                ), LLMResponse("{}", "", 20, 10, 0, 5, 100.0)
+            raise AssertionError(schema)
+
+        async def complete_stream(self, static_system_prefix, user_prompt, temperature=0.45, max_tokens=2048, enable_thinking=None):
+            self.seen_prompts.append(user_prompt)
+            yield {"type": "delta", "text": "Budapesten ma 07:25-kor kel a nap."}
+            yield {"type": "final", "response": LLMResponse("Budapesten ma 07:25-kor kel a nap.", "", 40, 10, 0, 12, 90.0)}
+
+    llm = _WebSearchLLM()
+    orch = OpusOrchestrator(settings, store, llm)
+    events = [ev async for ev in orch.run_unified_pipeline("Mikor kel ma a nap?", lang="hu")]
+
+    assert len(calls) == 1 and calls[0][0] == "napkelte Budapest"
+    ingested_evs = [e for e in events if e.get("type") == "web_ingested"]
+    assert len(ingested_evs) == 2
+    assert "07:25" in llm.seen_prompts[0]
+    assert "07:25" in orch._last_web_context["Mikor kel ma a nap?"]

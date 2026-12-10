@@ -900,3 +900,175 @@ def ingest_google_news_into_workspace(
         markdown=page.markdown,
         rendered_by_browser=False,
     )
+
+
+# ==============================================================================
+# GENERAL 0-API-KEY WEB SEARCH (Bing RSS XML + 1-Step Top Target Page Fetch)
+# ==============================================================================
+
+@dataclass
+class WebSearchItem:
+    title: str
+    link: str
+    snippet: str = ""
+    pub_date: str = ""
+
+
+def build_web_search_rss_url(query: str, country: str = "HU") -> str:
+    """Build a 0-API-key Bing RSS web search URL returning clean direct target URLs."""
+    gl, hl = normalize_news_country(country)
+    q = (query or "").strip()
+    return f"https://www.bing.com/search?q={quote_plus(q)}&format=rss&cc={gl}&setlang={hl}"
+
+
+def parse_web_search_rss(xml_text: str, max_items: int = 8) -> list[WebSearchItem]:
+    """Parse Bing RSS XML search results into clean `WebSearchItem` entries."""
+    if not xml_text or not xml_text.strip():
+        return []
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+
+    items: list[WebSearchItem] = []
+    seen_urls: set[str] = set()
+    for item_el in root.findall(".//item"):
+        title = re.sub(r"\s+", " ", (item_el.findtext("title") or "")).strip()
+        link = (item_el.findtext("link") or "").strip()
+        pub_date = (item_el.findtext("pubDate") or "").strip()
+        desc_raw = (item_el.findtext("description") or "").strip()
+
+        if not title or not link or not link.startswith(("http://", "https://")):
+            continue
+        if link in seen_urls:
+            continue
+        seen_urls.add(link)
+
+        snippet = ""
+        if desc_raw:
+            plain = html_lib.unescape(_TAG_RE.sub(" ", desc_raw))
+            snippet = re.sub(r"\s+", " ", plain).strip()[:320]
+
+        items.append(
+            WebSearchItem(
+                title=title.replace("[", "(").replace("]", ")"),
+                link=link,
+                snippet=snippet,
+                pub_date=pub_date,
+            )
+        )
+        if len(items) >= max_items:
+            break
+    return items
+
+
+def fetch_web_search_markdown(
+    query: str,
+    country: str = "HU",
+    max_items: int = 8,
+    timeout: float = 15.0,
+) -> tuple[WebPageResult, list[WebSearchItem]]:
+    """Fetch 0-API-key web search results (direct URLs + snippets) as clean Markdown."""
+    q_clean = (query or "").strip()
+    if not q_clean:
+        raise ValueError("Web search query must not be empty.")
+    gl, hl = normalize_news_country(country)
+    rss_url = build_web_search_rss_url(q_clean, country=gl)
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
+    }
+    with httpx.Client(follow_redirects=True, timeout=timeout, headers=headers) as client:
+        resp = client.get(rss_url)
+        resp.raise_for_status()
+        xml_text = resp.text
+
+    items = parse_web_search_rss(xml_text, max_items=max_items)
+    if not items:
+        raise ValueError(f"Web search returned no results for query={q_clean!r}.")
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    title = f"Web Search ({gl}): {q_clean}"
+
+    body_lines: list[str] = []
+    link_lines: list[str] = []
+    for idx, it in enumerate(items, start=1):
+        host = urlparse(it.link).netloc
+        body_lines.append(f"{idx}. **{it.title}** (`{host}`)")
+        if it.snippet:
+            body_lines.append(f"   {it.snippet}")
+        link_lines.append(f"- [{it.title[:160]} ({host})]({it.link})")
+
+    md = (
+        f"# [{today_str}] {title}\n\n"
+        f"> **Source URL:** {rss_url}\n"
+        f"> **Fetched:** {fetched_at} (Web Search RSS)\n"
+        f"> **Region / Language:** {gl} / {hl}\n\n"
+        f"---\n\n"
+        + "\n".join(body_lines)
+        + "\n\n---\n\n## Extracted Links\n"
+        + "\n".join(link_lines)
+        + "\n"
+    )
+    return (
+        WebPageResult(
+            url=rss_url,
+            final_url=rss_url,
+            title=title,
+            markdown=md,
+            chars=len(md),
+            rendered_by_browser=False,
+        ),
+        items,
+    )
+
+
+def ingest_web_search_into_workspace(
+    query: str,
+    workspace_dir: Path,
+    store: Any,
+    country: str = "HU",
+    max_items: int = 8,
+    fetch_top_page: bool = True,
+) -> tuple[WebIngestResult, WebIngestResult | None]:
+    """
+    Run a 0-API-key web search, cache results + links in `_web_cache/`, and optionally
+    perform a 1-step fetch of the #1 target page (falling back to #2 if #1 fails).
+    """
+    gl, _hl = normalize_news_country(country)
+    page, items = fetch_web_search_markdown(query=query, country=gl, max_items=max_items)
+
+    cache_dir = Path(workspace_dir) / WEB_CACHE_DIR
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    q_slug = re.sub(r"[^a-zA-Z0-9]+", "_", (query or "search").lower()).strip("_")[:36] or "search"
+    digest = hashlib.sha1(f"{gl}:{query}".encode("utf-8")).hexdigest()[:8]
+    filename = f"{today_str}__web_search_{gl.lower()}_{q_slug}_{digest}.md"
+    target = cache_dir / filename
+    rel_path = f"{WEB_CACHE_DIR}/{filename}"
+
+    target.write_text(page.markdown, encoding="utf-8")
+    stats = store.index_workspace(force=False)
+    search_res = WebIngestResult(
+        url=page.url,
+        rel_path=rel_path,
+        title=page.title,
+        chars=page.chars,
+        cached=False,
+        indexed_chunks=int(stats.get("chunks_indexed", 0) or 0),
+        markdown=page.markdown,
+        rendered_by_browser=False,
+    )
+
+    top_page_res: WebIngestResult | None = None
+    if fetch_top_page and items:
+        for cand in items[:2]:
+            try:
+                top_page_res = ingest_url_into_workspace(cand.link, workspace_dir, store)
+                if top_page_res and top_page_res.chars >= 120:
+                    break
+            except Exception:
+                continue
+
+    return search_res, top_page_res
