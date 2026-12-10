@@ -1166,6 +1166,7 @@ async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
                         status="ok",
                         refinement="",
                         suggestions=["Build a minimal WebSocket echo server"],
+                        memory_summary="WebSockets enable full-duplex persistent connections over a single TCP socket.",
                     ), LLMResponse("{}", "Checked carefully, all good.", 60, 20, 40, 50, 90.0)
                 return System2Review(
                     status="refined",
@@ -1196,6 +1197,7 @@ async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
     assert r_ok["status"] == "ok"
     assert r_ok["refinement"] == ""
     assert r_ok["suggestions"] == ["Build a minimal WebSocket echo server"]
+    assert "full-duplex" in r_ok["memory_summary"]
 
     r_ref = await orch.refine_answer("Explain WebSockets", done_ev["answer"], mode="chat", lang="en")
     assert r_ref["status"] == "refined"

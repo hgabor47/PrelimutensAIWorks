@@ -142,6 +142,10 @@ class System2Review(BaseModel):
         default_factory=list,
         description="0 to 2 concise, concrete next-step action prompts inferred from the user's underlying goal (in the user's language, imperative/direct phrasing, NO 'Would you like...' fluff; empty list for trivial greetings/thanks).",
     )
+    memory_summary: str = Field(
+        default="",
+        description="1 to 2 dense sentences capturing the core conclusion and verified/corrected facts of this turn for future conversation memory (same language as user).",
+    )
 
 
 class UnifiedRoute(BaseModel):
@@ -2003,7 +2007,7 @@ class OpusOrchestrator:
         hist_lines: list[str] = []
         for h in recent_hist:
             q = str(h.get("question") or "").strip()
-            s = str(h.get("summary") or "").strip()[:320]
+            s = str(h.get("summary") or "").strip()[:900]
             if q:
                 hist_lines.append(f"User: {q}\nAssistant: {s}")
         chat_user = (
@@ -2153,7 +2157,7 @@ class OpusOrchestrator:
         a concise addendum/correction (never overwrites the text the user is reading).
         """
         if not initial_answer.strip():
-            return {"status": "ok", "refinement": "", "corrections": [], "suggestions": [], "thinking": "", "elapsed_ms": 0}
+            return {"status": "ok", "refinement": "", "corrections": [], "suggestions": [], "memory_summary": "", "thinking": "", "elapsed_ms": 0}
 
         out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
         ref_sys = (
@@ -2167,7 +2171,8 @@ class OpusOrchestrator:
             "Otherwise set status='ok', refinement='', corrections=[].\n"
             "2. Infer the user's likely underlying goal: for ANY substantive or technical question, ALWAYS provide 1 to 2 short, concrete, actionable next-step prompts in `suggestions` "
             "(each 4-10 words, direct imperative phrasing — NEVER 'Would you like...' or 'Szeretnéd...'). "
-            "Return an empty `suggestions` list ONLY for pure greetings or simple thanks."
+            "Return an empty `suggestions` list ONLY for pure greetings or simple thanks.\n"
+            "3. Set `memory_summary` to 1-2 dense sentences capturing the main takeaway and corrected facts of this exchange for future conversation turns."
         )
         ref_user = (
             f"Mode: {mode}\n"
@@ -2199,8 +2204,9 @@ class OpusOrchestrator:
                 "refinement": (review.refinement or "").strip() if status == "refined" else "",
                 "corrections": corrections,
                 "suggestions": suggestions,
+                "memory_summary": (review.memory_summary or "").strip(),
                 "thinking": res.thinking,
                 "elapsed_ms": res.elapsed_ms,
             }
         except Exception as exc:
-            return {"status": "error", "refinement": "", "corrections": [], "suggestions": [], "error": str(exc), "thinking": "", "elapsed_ms": 0}
+            return {"status": "error", "refinement": "", "corrections": [], "suggestions": [], "memory_summary": "", "error": str(exc), "thinking": "", "elapsed_ms": 0}

@@ -1726,10 +1726,20 @@
       const endpoint = useAuto
         ? '/api/run/auto'
         : ((currentMode === 'doc' && !milestoneOpts) ? '/api/run/doc' : '/api/run/code');
-      const compactHistory = docHistory.slice(-4).map(h => ({
+      const buildHistorySnippet = (text, maxChars) => {
+        const s = String(text || '').trim();
+        if (s.length <= maxChars) return s;
+        const headLen = Math.floor(maxChars * 0.35);
+        const tailLen = maxChars - headLen - 7;
+        return `${s.slice(0, headLen).trimEnd()}\n[...]\n${s.slice(-tailLen).trimStart()}`;
+      };
+      const recentSlice = docHistory.slice(-4);
+      const compactHistory = recentSlice.map((h, idx) => ({
         question: h.question,
         topic: h.topic,
-        summary: (h.answer || '').slice(0, 260),
+        summary: (h.memory_summary && h.memory_summary.trim())
+          ? h.memory_summary.trim()
+          : buildHistorySnippet(h.answer || '', idx === recentSlice.length - 1 ? 850 : 520),
         files: h.files || [],
         memo_path: h.memo_path || ''
       }));
@@ -2094,6 +2104,10 @@
         const data = await res.json();
         if (ctrl.signal.aborted) { footer.remove(); return; }
         const sec = ((data.elapsed_ms || (performance.now() - t0)) / 1000).toFixed(1);
+        if (docHistory.length > 0 && data.memory_summary && String(data.memory_summary).trim()) {
+          docHistory[docHistory.length - 1].memory_summary = String(data.memory_summary).trim();
+          persistChatHistory();
+        }
         const appendSuggestionChips = (suggestions) => {
           if (!Array.isArray(suggestions) || !suggestions.length) return;
           const wrap = document.createElement('div');
