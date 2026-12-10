@@ -120,6 +120,21 @@ class TableSQLQuery(BaseModel):
     explanation: str = Field(default="", description="1-sentence explanation of what the query computes")
 
 
+class System2Review(BaseModel):
+    status: str = Field(
+        default="ok",
+        description="'ok' if the fast initial answer is accurate and solid, or 'refined' if there is a real factual correction or high-value technical addendum",
+    )
+    refinement: str = Field(
+        default="",
+        description="Empty string when status='ok'. Otherwise ONLY the concise correction/addendum (2-4 short bullets or 1 short paragraph; never repeat what was already right).",
+    )
+    suggestions: list[str] = Field(
+        default_factory=list,
+        description="0 to 2 concise, concrete next-step action prompts inferred from the user's underlying goal (in the user's language, imperative/direct phrasing, NO 'Would you like...' fluff; empty list for trivial greetings/thanks).",
+    )
+
+
 class UnifiedRoute(BaseModel):
     target: str = Field(
         default="chat",
@@ -704,11 +719,15 @@ class OpusOrchestrator:
             yield {"type": "phase", "phase": "discuss", "message": _t(lang, "💬 Discussion & brainstorming (no file edits)...", "💬 Beszélgetés & tervezés (fájlmódosítás nélkül)...")}
             out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
             discuss_sys = (
-                "You are a senior software architect and creative technical collaborator inside PrelimutensAIWorks. "
-                "The user is currently in DISCUSSION / BRAINSTORMING mode — DO NOT emit SEARCH/REPLACE blocks or edit files. "
-                f"Answer thoughtfully, clearly, and strictly in {out_lang_name}. "
-                "Ground your answer in the retrieved notes (`_web_cache/`, `_memo_cache/`), repo context, and your knowledge. "
-                "Offer concrete architectural ideas and helpful follow-up questions."
+                "You are a senior software architect and technical collaborator inside PrelimutensAIWorks. "
+                "The user is in DISCUSSION / BRAINSTORMING mode — DO NOT emit SEARCH/REPLACE blocks or edit files. "
+                f"Answer thoughtfully, concisely, and strictly in {out_lang_name}. "
+                "Ground your answer in the retrieved notes (`_web_cache/`, `_memo_cache/`), repo context, and engineering facts. "
+                "AI-Native Engineering Mindset: Code is written and tested rapidly by this local AI agent, NOT by a human team over weeks. "
+                "NEVER use human development time estimates (days/weeks) or 'learning curve' as pros/cons — evaluate strictly on technical merits "
+                "(performance, reliability, dependencies, maintainability, testability, simplicity). "
+                "STRICT: End cleanly once your technical answer is complete. NEVER add self-promotional or chatbot closings "
+                "(e.g. 'Would you like me to...', 'Let me know if you want...', 'Szeretnéd, hogy kipróbáljuk...')."
             )
             discuss_user = (
                 (f"## Recent Conversation Context\n{hist_str}\n\n" if hist_str else "")
@@ -1962,9 +1981,14 @@ class OpusOrchestrator:
         ws_abs = str(self.settings.workspace_dir.resolve())
         os_name = platform.system()
         chat_sys = (
-            "You are PrelimutensAIWorks, a sharp, helpful, concise local AI assistant and senior engineer. "
-            f"Respond clearly and directly in {out_lang_name} (or match the user's language). "
-            f"Local environment: OS={os_name}, Workspace=`{ws_abs}`."
+            "You are PrelimutensAIWorks, a sharp, direct local AI assistant and senior engineer. "
+            f"Respond clearly, concisely, and strictly in {out_lang_name} (or match the user's language). "
+            f"Local environment: OS={os_name}, Workspace=`{ws_abs}`. "
+            "AI-Native Engineering Mindset: Code is written and tested rapidly by this local AI agent, NOT by a human team over weeks. "
+            "NEVER cite human development time estimates (days/weeks) or 'learning curve' as arguments — judge strictly on real technical merits "
+            "(performance, reliability, dependencies, maintainability, testability, simplicity). "
+            "STRICT: Stop cleanly once the answer is complete. NEVER add self-promotional or chatbot closings "
+            "(such as 'Would you like me to...', 'Let me know if...', 'Szeretnéd, hogy kipróbáljuk...', or unsolicited offers)."
         )
         recent_hist = (history or [])[-5:]
         hist_lines: list[str] = []
@@ -2120,17 +2144,20 @@ class OpusOrchestrator:
         a concise addendum/correction (never overwrites the text the user is reading).
         """
         if not initial_answer.strip():
-            return {"status": "ok", "refinement": "", "thinking": "", "elapsed_ms": 0}
+            return {"status": "ok", "refinement": "", "suggestions": [], "thinking": "", "elapsed_ms": 0}
 
         out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
         ref_sys = (
-            "You are a rigorous System-2 reviewer verifying a fast initial answer while the user reads it.\n"
-            f"Respond strictly in {out_lang_name}.\n"
-            "Inspect the initial answer carefully for factual errors, subtle bugs, missing key trade-offs, "
-            "or a significantly better recommendation.\n"
-            "- If the initial answer is already accurate, solid, and helpful, reply ONLY with the exact word: OK\n"
-            "- Otherwise, write ONLY a concise, high-signal addendum/correction (2-5 short bullet points or 1 short paragraph). "
-            "Do NOT repeat what the initial answer already got right."
+            "You are a rigorous System-2 reviewer and proactive senior partner verifying a fast initial answer while the user reads it.\n"
+            f"Respond strictly in {out_lang_name} using the required JSON schema.\n"
+            "AI-Native Engineering Mindset: Assume this local AI agent writes/tests code in minutes — ignore human learning curves or multi-week human estimates.\n"
+            "Tasks:\n"
+            "1. Verify accuracy: if the fast answer has a factual error, subtle bug, or critical missing technical trade-off, "
+            "set status='refined' and put ONLY the concise correction/addendum in `refinement` (do NOT repeat what was already correct). "
+            "Otherwise set status='ok' and refinement=''.\n"
+            "2. Infer the user's likely underlying goal: provide 0 to 2 short, concrete, actionable next-step prompts in `suggestions` "
+            "(each 4-10 words, direct imperative phrasing — NEVER 'Would you like...' or 'Szeretnéd...'). "
+            "Return an empty `suggestions` list for trivial greetings or simple thanks."
         )
         ref_user = (
             f"Mode: {mode}\n"
@@ -2138,26 +2165,21 @@ class OpusOrchestrator:
             f"## Fast Initial Answer\n{initial_answer[:4000]}"
         )
         try:
-            res = await self.llm.complete(
+            review, res = await self.llm.complete_structured(
                 static_system_prefix=ref_sys,
                 user_prompt=ref_user,
+                schema=System2Review,
                 temperature=0.15,
                 max_tokens=2048,
             )
-            txt = (res.content or "").strip()
-            cleaned_upper = txt.strip(" .!*`\n\r").upper()
-            if not txt or cleaned_upper == "OK" or (cleaned_upper.startswith("OK") and len(txt) <= 12):
-                return {
-                    "status": "ok",
-                    "refinement": "",
-                    "thinking": res.thinking,
-                    "elapsed_ms": res.elapsed_ms,
-                }
+            status = "refined" if (review.status or "").strip().lower() == "refined" and (review.refinement or "").strip() else "ok"
+            suggestions = [str(s).strip() for s in (review.suggestions or []) if str(s).strip()][:2]
             return {
-                "status": "refined",
-                "refinement": txt,
+                "status": status,
+                "refinement": (review.refinement or "").strip() if status == "refined" else "",
+                "suggestions": suggestions,
                 "thinking": res.thinking,
                 "elapsed_ms": res.elapsed_ms,
             }
         except Exception as exc:
-            return {"status": "error", "refinement": "", "error": str(exc), "thinking": "", "elapsed_ms": 0}
+            return {"status": "error", "refinement": "", "suggestions": [], "error": str(exc), "thinking": "", "elapsed_ms": 0}

@@ -516,6 +516,27 @@
       color: #cbd5e1;
       font-size: 11px;
     }
+    .refine-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .refine-chip {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .refine-chip:hover {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: #38bdf8;
+      color: #fff;
+    }
     .topic-ribbon {
       display: none;
       align-items: center;
@@ -1952,13 +1973,38 @@
         const data = await res.json();
         if (ctrl.signal.aborted) { footer.remove(); return; }
         const sec = ((data.elapsed_ms || (performance.now() - t0)) / 1000).toFixed(1);
+        const appendSuggestionChips = (suggestions) => {
+          if (!Array.isArray(suggestions) || !suggestions.length) return;
+          const wrap = document.createElement('div');
+          wrap.className = 'refine-chips';
+          suggestions.slice(0, 2).forEach(s => {
+            const text = String(s || '').trim();
+            if (!text) return;
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'refine-chip';
+            chip.textContent = `→ ${text}`;
+            chip.onclick = () => {
+              const btn = document.getElementById('run-btn');
+              if (btn && btn.disabled) return;
+              const ta = document.getElementById('task-input');
+              if (ta) ta.value = text;
+              runPipeline(false);
+            };
+            wrap.appendChild(chip);
+          });
+          if (wrap.children.length) footer.appendChild(wrap);
+        };
+
         if (data.status === 'ok') {
           footer.innerHTML = `<div style="color:var(--green); font-weight:600;">${escapeHtml(t('refine_ok'))} <span style="opacity:0.75; font-weight:400;">(${sec}s)</span></div>`
             + thinkingHtml(data.thinking);
+          appendSuggestionChips(data.suggestions);
         } else if (data.status === 'refined' && data.refinement) {
           footer.innerHTML = `<div style="color:#fbbf24; font-weight:700; margin-bottom:6px;">${escapeHtml(t('refine_title'))} <span style="opacity:0.8; font-weight:400;">(${sec}s)</span></div>`
             + `<div class="md-content" style="color:var(--text);">${renderMarkdown(data.refinement)}</div>`
             + thinkingHtml(data.thinking);
+          appendSuggestionChips(data.suggestions);
           if (docHistory.length > 0) {
             docHistory[docHistory.length - 1].answer += `\n\n---\n**${t('refine_title')}**\n\n${data.refinement}`;
             persistChatHistory();
