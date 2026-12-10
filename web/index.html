@@ -1958,7 +1958,7 @@
 
     function applyInlineCorrectionsToCard(cardEl, corrections) {
       if (!cardEl || !Array.isArray(corrections) || !corrections.length) return 0;
-      const mdEl = cardEl.querySelector('.md-preview');
+      const mdEl = cardEl.querySelector('.md-view');
       if (!mdEl) return 0;
 
       let raw = cardEl._rawText || '';
@@ -1984,7 +1984,7 @@
         html = html.replace(ph, repl);
       });
 
-      // 2) Fallback: match escaped text directly inside rendered HTML for any remaining fixes
+      // 2) Fallback: match inside rendered HTML tolerating inline <strong>/<em>/<code> tags between words
       if (matched < corrections.length) {
         corrections.forEach((c) => {
           const w = String(c.wrong || '').trim();
@@ -1995,6 +1995,18 @@
             const repl = `<del class="inline-del">${escW}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
             html = html.replace(escW, repl);
             matched++;
+            return;
+          }
+          // Word-boundary regex allowing optional inline HTML tags (e.g. <strong>...</strong>) between words
+          const words = escW.split(/\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+          if (words.length >= 2) {
+            const re = new RegExp(words.join('(?:\\s|<\\/?(?:strong|em|b|i|code)>)+'));
+            const m = html.match(re);
+            if (m) {
+              const repl = `<del class="inline-del">${m[0]}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
+              html = html.replace(re, repl);
+              matched++;
+            }
           }
         });
       }
