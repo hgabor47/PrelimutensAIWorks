@@ -569,11 +569,6 @@
     <span id="idx-badge" class="badge" data-i18n="index_badge_zero">Index: 0 chunks</span>
     <span id="kv-badge" class="badge kv" data-i18n="kv_cache_empty">KV Cache: —</span>
     <div class="spacer"></div>
-    <div class="mode-switch">
-      <button id="mode-auto" class="active" onclick="setMode('auto')" data-i18n="mode_auto">✨ Auto</button>
-      <button id="mode-code" onclick="setMode('code')" data-i18n="mode_code">Code IDE</button>
-      <button id="mode-doc" onclick="setMode('doc')" data-i18n="mode_doc">Document Engine</button>
-    </div>
     <button id="auto-idx-btn" class="btn" onclick="toggleAutoIndex()">Auto-Index: ON</button>
     <button id="reindex-btn" class="btn" style="display:none;" onclick="reindex(false)" data-i18n="btn_reindex">Index (USearch/Qdrant)</button>
     <button class="btn" onclick="promptIngestUrl()" data-i18n="btn_add_url" data-i18n-title="btn_add_url_title">🌐 DownloadURL</button>
@@ -1317,18 +1312,12 @@
     }
 
     function setMode(m) {
-      currentMode = m;
-      const bAuto = document.getElementById('mode-auto');
-      if (bAuto) bAuto.className = m === 'auto' ? 'active' : '';
-      document.getElementById('mode-code').className = m === 'code' ? 'active' : '';
-      document.getElementById('mode-doc').className = m === 'doc' ? 'active' : '';
-      document.getElementById('task-input').placeholder = m === 'doc'
-        ? t('placeholder_doc')
-        : (m === 'code' ? t('placeholder_code') : t('placeholder_auto'));
-      // Show code toolbar in auto/code modes; keep editor collapsed unless a file is open
+      currentMode = 'auto';
+      const ta = document.getElementById('task-input');
+      if (ta) ta.placeholder = t('placeholder_auto');
       const codeActions = document.getElementById('code-only-actions');
-      if (codeActions) codeActions.style.display = (m === 'doc') ? 'none' : 'inline-flex';
-      if (m === 'doc' || !activeFile) setEditorCollapsed(true);
+      if (codeActions) codeActions.style.display = 'inline-flex';
+      if (!activeFile) setEditorCollapsed(true);
       renderTopicAndHistory();
       loadMaps();
     }
