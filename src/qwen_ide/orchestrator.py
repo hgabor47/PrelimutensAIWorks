@@ -181,9 +181,10 @@ class UnifiedRoute(BaseModel):
     news_search: bool = Field(
         default=False,
         description=(
-            "True ONLY if target=='chat' AND answering genuinely requires Google News coverage: either live/today's news "
-            "OR a specific past/recent real-world press event, case, scandal, election, policy/economic decision, or sports result. "
-            "MUST be False for coding, local docs, shell, timeless general/textbook knowledge, math, definitions, or greetings."
+            "DEFAULT: False. Set True ONLY if target=='chat' AND the question clearly requires newspaper/press articles: "
+            "(1) user explicitly asks for news/headlines, OR (2) user asks about a specific journalistic/press story "
+            "(politics, economy, business, sports, crime, public events reported by news outlets). "
+            "If the answer would NOT come from a news article, leave False."
         ),
     )
     news_query: str = Field(
@@ -2360,8 +2361,7 @@ class OpusOrchestrator:
                 "- If doc_count == 0 and no URL is pasted, NEVER choose `doc`.\n"
                 "- If target is `code`, `doc`, or `shell`, `fetch_urls` MUST be `[]` and `news_search` MUST be `false` (never fetch web/news for coding, local document, or shell tasks).\n"
                 "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls` and keep `news_search=false`.\n"
-                "- Set `news_search=true` SPARINGLY and ONLY when target=='chat', no URL/cached-link answers it, AND the user asks about current/today's news OR a specific real-world press event, case, political/economic decision, or recent/past news story in any country (for specific past timeframes, include `after:YYYY-MM-DD before:YYYY-MM-DD` in `news_query`).\n"
-                "- NEVER set `news_search=true` for timeless/general/textbook knowledge (math, classical history, classic games, programming concepts, translations, opinions, greetings)."
+                "- `news_search` DEFAULTS TO `false`. Set `news_search=true` ONLY when target=='chat', no URL/cached-link answers it, AND the question clearly requires press/news articles: either (1) user explicitly asks for news/headlines, OR (2) user asks about a specific journalistic story (politics, economy, business, sports, crime, public events covered by news media; add `after:YYYY-MM-DD before:YYYY-MM-DD` for a specific past timeframe). For anything else where the answer does not come from news articles, keep `news_search=false`."
             )
             route_user = (
                 f"[{format_live_time_line()}] Default news country: {default_country}\n"
