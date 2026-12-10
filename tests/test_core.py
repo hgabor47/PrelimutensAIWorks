@@ -1348,6 +1348,9 @@ def test_google_news_rss_url_builder_and_parser():
     search_de = build_google_news_rss_url("Wirtschaft Inflation", country="DE")
     assert search_de == "https://news.google.com/rss/search?q=Wirtschaft+Inflation&hl=de&gl=DE&ceid=DE:de"
 
+    archive_hu = build_google_news_rss_url("MNB kamatdöntés after:2025-01-01 before:2025-06-30", country="HU")
+    assert "after%3A2025-01-01" in archive_hu and "before%3A2025-06-30" in archive_hu and "gl=HU" in archive_hu
+
     sample_rss = """<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0"><channel>
       <item>
