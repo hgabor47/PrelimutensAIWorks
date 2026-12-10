@@ -216,50 +216,36 @@ def extract_page_links(raw_html: str, base_url: str, max_links: int = 80) -> lis
     return links
 
 
-def resolve_cached_link(
-    query: str,
+_LINK_STOPWORDS = {
+    "egy", "van", "nem", "hogy", "volt", "lesz", "mint", "csak", "meg", "már", "még",
+    "miért", "miatt", "erről", "arról", "ezzel", "azzal", "szól", "cikk", "oldal", "oldalon",
+    "hír", "hírek", "mai", "most", "the", "and", "for", "with", "that", "this", "from",
+    "what", "about", "why", "how", "are", "was", "were", "article", "news", "page",
+}
+
+
+def list_recent_cached_links(
     workspace_dir: Path,
-    min_score: float = 68.0,
-    max_cache_files: int = 8,
-) -> tuple[str, str] | None:
-    """
-    Match a follow-up user query (e.g. 'Miről szól ez a cikk: Az NKA rektorválasztása...')
-    against `## Extracted Links` in the most recent `_web_cache/*.md` files.
-    Returns `(title, url)` if a high-confidence article link match is found, else `None`.
-    """
-    q = (query or "").strip()
-    if len(q) < 10:
-        return None
+    max_links: int = 20,
+    max_cache_files: int = 3,
+) -> list[tuple[str, str]]:
+    """Return `(title, url)` pairs from `## Extracted Links` of the newest `_web_cache/*.md` files."""
     cache_dir = Path(workspace_dir) / WEB_CACHE_DIR
     if not cache_dir.exists():
-        return None
-
+        return []
     md_files = sorted(
         (p for p in cache_dir.glob("*.md") if p.is_file()),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )[:max_cache_files]
-    if not md_files:
-        return None
-
-    from rapidfuzz import fuzz
-
-    # Extract meaningful content words (>= 4 chars) to prevent false positives on generic stopwords
-    q_low = q.lower()
-    q_words = {w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{4,}", q_low)}
-    if len(q_words) < 2:
-        return None
-
-    best_score = 0.0
-    best_match: tuple[str, str] | None = None
-
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for md_path in md_files:
         try:
             text = md_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
             continue
-        marker = "## Extracted Links"
-        idx = text.rfind(marker)
+        idx = text.rfind("## Extracted Links")
         if idx == -1:
             continue
         for line in text[idx:].splitlines():
@@ -267,16 +253,60 @@ def resolve_cached_link(
             if not lm:
                 continue
             title, url = lm.group(1).strip(), lm.group(2).strip()
-            t_low = title.lower()
-            t_words = {w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{4,}", t_low)}
-            shared = q_words & t_words
-            if len(shared) < 2:
+            if url in seen:
                 continue
-            # Combine token_set_ratio and partial_ratio so both full-title quotes and short topic references work
-            score = 0.6 * fuzz.token_set_ratio(q_low, t_low) + 0.4 * fuzz.partial_ratio(t_low, q_low)
-            if score > best_score:
-                best_score = score
-                best_match = (title, url)
+            seen.add(url)
+            out.append((title, url))
+            if len(out) >= max_links:
+                return out
+    return out
+
+
+def resolve_cached_link(
+    query: str,
+    workspace_dir: Path,
+    min_score: float = 72.0,
+    max_cache_files: int = 6,
+) -> tuple[str, str] | None:
+    """
+    Match a follow-up user query (e.g. 'Miért szakadt el a cérna az NKA rektorválasztása miatt?')
+    against `## Extracted Links` in the most recent `_web_cache/*.md` files.
+    Word-order independent and preserves 3-char acronyms (NKA, MNB, KSH, TV2).
+    """
+    q = (query or "").strip()
+    if len(q) < 10:
+        return None
+    links = list_recent_cached_links(workspace_dir, max_links=120, max_cache_files=max_cache_files)
+    if not links:
+        return None
+
+    from rapidfuzz import fuzz
+
+    q_low = q.lower()
+    q_words = {
+        w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{3,}", q_low)
+        if w not in _LINK_STOPWORDS
+    }
+    if len(q_words) < 2:
+        return None
+
+    best_score = 0.0
+    best_match: tuple[str, str] | None = None
+
+    for title, url in links:
+        t_low = title.lower()
+        t_words = {
+            w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{3,}", t_low)
+            if w not in _LINK_STOPWORDS
+        }
+        shared = q_words & t_words
+        if len(shared) < 2:
+            continue
+        # Word-order independent token_set_ratio handles reversed Hungarian phrasing cleanly
+        score = 0.8 * fuzz.token_set_ratio(q_low, t_low) + 0.2 * fuzz.partial_ratio(t_low, q_low)
+        if score > best_score:
+            best_score = score
+            best_match = (title, url)
 
     if best_match is not None and best_score >= min_score:
         return best_match

@@ -24,7 +24,12 @@ from qwen_ide.plan_store import MilestonePlan, load_plan_milestones, mark_milest
 from qwen_ide.repo_map import estimate_tokens
 from qwen_ide.state_memory import StateMemory
 from qwen_ide.validator import extract_js_exports, format_project_check_feedback, run_project_check, validate_code
-from qwen_ide.web_ingest import extract_urls, ingest_url_into_workspace, resolve_cached_link
+from qwen_ide.web_ingest import (
+    extract_urls,
+    ingest_url_into_workspace,
+    list_recent_cached_links,
+    resolve_cached_link,
+)
 
 # --- Strict JSON Schemas enforced via GBNF / response_format ---
 
@@ -2078,22 +2083,8 @@ class OpusOrchestrator:
         target = "chat"
         reason = ""
 
-        # === AUTO WEB-URL FETCH (Headless Browser JS-capable) & INLINE TEXT INJECTION ===
+        # === EXPLICIT WEB-URL FETCH (Headless Browser JS-capable) & INLINE TEXT INJECTION ===
         detected_urls = extract_urls(message)
-        if not detected_urls:
-            matched_link = resolve_cached_link(message, self.settings.workspace_dir)
-            if matched_link is not None:
-                l_title, l_url = matched_link
-                yield {
-                    "type": "phase",
-                    "phase": "web_ingest",
-                    "message": _t(
-                        lang,
-                        f"🔗 Matched cached article link → fetching: {l_title}",
-                        f"🔗 Cikk-hivatkozás megtalálva → letöltés: {l_title}",
-                    ),
-                }
-                detected_urls = [l_url]
         effective_message = message
         web_blocks: list[str] = []
         if detected_urls:
@@ -2152,17 +2143,29 @@ class OpusOrchestrator:
             code_count = max(0, len(all_indexed) - doc_count)
             has_urls = bool(detected_urls)
 
+            # Include recent cached web links ONLY as optional context for natural-language follow-ups (never overrides code/doc tasks!)
+            recent_links = [] if detected_urls else list_recent_cached_links(self.settings.workspace_dir, max_links=18)
+            links_hint = ""
+            if recent_links:
+                links_hint = "\nRecent cached web page links (pick 1 in `fetch_urls` ONLY if target=='chat' AND user asks about one of these specific articles):\n" + "\n".join(
+                    f"- {t} => {u}" for t, u in recent_links
+                )
+
             # Fast No-Think structured routing (< 0.3s on Qwen 4)
             route_sys = (
                 "You are a fast intent router for PrelimutensAIWorks. Choose the single best pipeline:\n"
-                "- `chat`: general conversation, greetings, conceptual Q&A, OR summarizing/discussing a single freshly fetched web page whose full text is already attached.\n"
+                "- `chat`: general conversation, greetings, conceptual Q&A, OR discussing/reading web articles.\n"
                 "- `code`: creating/writing/editing/debugging/planning software, games, scripts, websites, or working on code files.\n"
-                "- `doc`: searching, comparing, counting, or running SQL/analytics across multiple workspace documents (PDF, DOCX, XLSX, CSV, Markdown).\n"
-                "Rules: If doc_count == 0 and no URL is pasted, NEVER choose `doc`. Keep reason to 1 short sentence."
+                "- `doc`: searching, comparing, counting, or running SQL/analytics across local workspace documents (PDF, DOCX, XLSX, CSV, Markdown).\n"
+                "STRICT GUARDRAILS:\n"
+                "- If doc_count == 0 and no URL is pasted, NEVER choose `doc`.\n"
+                "- If target is `code` or `doc`, `fetch_urls` MUST be empty `[]` (never fetch web articles for coding or local document tasks).\n"
+                "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls`."
             )
             route_user = (
                 f"Workspace stats: code_files={code_count}, doc_files={doc_count}, active_file={active_file or '(none)'}, fetched_urls={len(web_blocks)}\n"
                 f"User message: {message[:600]}"
+                f"{links_hint}"
             )
             try:
                 routed, _r_res = await self.llm.complete_structured(
@@ -2178,17 +2181,24 @@ class OpusOrchestrator:
                     target = cand
                 reason = routed.reason or ""
 
-                # If user named a well-known site without typing its domain (e.g. "Telexen mi a hír?"), fetch router-suggested URL(s)
-                if not detected_urls and routed.fetch_urls:
-                    extra_urls = [u for u in routed.fetch_urls[:2] if isinstance(u, str) and u.startswith(("http://", "https://"))]
+                # Follow-up article fetching runs STRICTLY when target == "chat" (zero interference with code/doc!)
+                if target == "chat" and not detected_urls:
+                    extra_urls = [
+                        u for u in (routed.fetch_urls or [])[:2]
+                        if isinstance(u, str) and u.startswith(("http://", "https://"))
+                    ]
+                    if not extra_urls:
+                        matched_link = resolve_cached_link(message, self.settings.workspace_dir)
+                        if matched_link is not None:
+                            extra_urls = [matched_link[1]]
                     for u in extra_urls:
                         yield {
                             "type": "phase",
                             "phase": "web_ingest",
                             "message": _t(
                                 lang,
-                                f"🌐 Fetching live web page (browser JS-capable): {u}",
-                                f"🌐 Élő weboldal letöltése (böngészős JS támogatással): {u}",
+                                f"🔗 Fetching article (browser JS-capable): {u}",
+                                f"🔗 Cikk letöltése (böngészős JS támogatással): {u}",
                             ),
                         }
                         try:
@@ -2207,7 +2217,7 @@ class OpusOrchestrator:
                                 "cached": w_res.cached,
                                 "rendered_by_browser": w_res.rendered_by_browser,
                             }
-                            page_md = (w_res.markdown or "").strip()
+                            page_md = (w_res.markdown or "").split("\n## Extracted Links", 1)[0].strip()
                             if page_md:
                                 web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
                         except Exception as exc:

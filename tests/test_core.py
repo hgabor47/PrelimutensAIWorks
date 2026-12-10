@@ -1283,6 +1283,11 @@ def test_web_ingest_link_map_and_followup_resolver(tmp_path: Path):
     assert hit is not None
     assert hit[1] == "https://index.hu/belfold/2026/12/10/nka-rektorvalasztas/"
 
+    # Reversed Hungarian word order + 3-letter acronym ("NKA") must also match!
+    hit_rev = resolve_cached_link("Miért szakadt el a cérna Az NKA rektorválasztása miatt ?", tmp_path)
+    assert hit_rev is not None
+    assert hit_rev[1] == "https://index.hu/belfold/2026/12/10/nka-rektorvalasztas/"
+
     # Unrelated question must NOT falsely trigger a cached link fetch
     miss = resolve_cached_link("Hogyan működik a Python asyncio event loop?", tmp_path)
     assert miss is None
