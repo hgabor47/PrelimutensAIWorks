@@ -210,3 +210,17 @@ def format_live_time_line() -> str:
     tz_off = now.strftime("%z")
     tz_fmt = f"UTC{tz_off[:3]}:{tz_off[3:]}" if len(tz_off) == 5 else (now.tzname() or "Local")
     return f"Current local date & time: {now.strftime('%Y-%m-%d %H:%M')} ({en_day} / {hu_day}, {tz_fmt})"
+
+
+def detect_default_country(profile: dict[str, Any] | None) -> str:
+    """Return 2-letter ISO-3166 country code inferred from env_profile (defaults to 'HU' / 'US')."""
+    if not profile:
+        return "US"
+    region = str(profile.get("region") or "").strip()
+    low = region.lower()
+    if "hungar" in low or low.startswith("hu"):
+        return "HU"
+    token = region.split("(")[0].strip().upper()
+    if len(token) == 2 and token.isalpha():
+        return token
+    return "US"

@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import quote_plus, unquote, urljoin, urlparse
+import xml.etree.ElementTree as ET
 
 import httpx
 
@@ -435,6 +436,28 @@ def _fetch_html_with_playwright(safe_url: str, timeout_ms: int = 20000) -> tuple
             )
             page = ctx.new_page()
             page.goto(safe_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            # Handle Google News article redirect & EU consent screen when following RSS article links
+            if "consent.google." in (page.url or "").lower():
+                for selector in (
+                    'button[aria-label*="Accept"]',
+                    'button[aria-label*="Reject"]',
+                    'button[aria-label*="Elfogad"]',
+                    'button[aria-label*="Elutasít"]',
+                    'form[action*="consent"] button',
+                ):
+                    try:
+                        btn = page.locator(selector).first
+                        if btn.is_visible(timeout=1200):
+                            btn.click(timeout=1500)
+                            page.wait_for_timeout(1200)
+                            break
+                    except Exception:
+                        continue
+            if "news.google.com" in (page.url or "").lower():
+                try:
+                    page.wait_for_url(lambda u: "news.google.com" not in u.lower(), timeout=6000)
+                except Exception:
+                    pass
             try:
                 page.wait_for_load_state("networkidle", timeout=6000)
             except Exception:
@@ -462,6 +485,14 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "a
       - "never": HTTP fetch only.
     """
     safe_url = validate_public_url(url)
+    # Google News RSS article links rely on client-side redirect; render directly in headless browser
+    parsed_in = urlparse(safe_url)
+    if (
+        use_browser == "auto"
+        and (parsed_in.hostname or "").lower() == "news.google.com"
+        and "/articles/" in (parsed_in.path or "")
+    ):
+        use_browser = "always"
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,*/*;q=0.5",
@@ -622,4 +653,250 @@ def ingest_url_into_workspace(
         indexed_chunks=int(stats.get("chunks_indexed", 0) or 0),
         markdown=md_text,
         rendered_by_browser=rendered_by_browser,
+    )
+
+
+# ==============================================================================
+# GOOGLE NEWS RSS AGGREGATOR (0 API keys, multi-country, ~0.2s pure XML)
+# ==============================================================================
+
+_COUNTRY_LANG_MAP: dict[str, str] = {
+    "HU": "hu",
+    "US": "en",
+    "GB": "en",
+    "UK": "en",
+    "CA": "en",
+    "AU": "en",
+    "IE": "en",
+    "NZ": "en",
+    "DE": "de",
+    "AT": "de",
+    "CH": "de",
+    "FR": "fr",
+    "BE": "fr",
+    "ES": "es",
+    "MX": "es",
+    "AR": "es",
+    "IT": "it",
+    "PT": "pt",
+    "BR": "pt",
+    "PL": "pl",
+    "CZ": "cs",
+    "SK": "sk",
+    "RO": "ro",
+    "NL": "nl",
+    "SE": "sv",
+    "NO": "no",
+    "DK": "da",
+    "FI": "fi",
+    "UA": "uk",
+    "RU": "ru",
+    "TR": "tr",
+    "JP": "ja",
+    "KR": "ko",
+    "CN": "zh-CN",
+    "TW": "zh-TW",
+    "IN": "en",
+    "IL": "he",
+    "GR": "el",
+    "HR": "hr",
+    "RS": "sr",
+    "BG": "bg",
+}
+
+
+@dataclass
+class NewsItem:
+    title: str
+    link: str
+    source: str = ""
+    pub_date: str = ""
+    snippet: str = ""
+
+
+def normalize_news_country(country: str | None, default_country: str = "HU") -> tuple[str, str]:
+    """Normalize a 2-letter country code into Google News `(gl, hl)` pair."""
+    raw = (country or default_country or "HU").strip().upper()
+    if raw == "UK":
+        raw = "GB"
+    if len(raw) != 2 or not raw.isalpha():
+        raw = (default_country or "HU").strip().upper()
+        if raw == "UK":
+            raw = "GB"
+        if len(raw) != 2 or not raw.isalpha():
+            raw = "HU"
+    hl = _COUNTRY_LANG_MAP.get(raw, "en")
+    return raw, hl
+
+
+def build_google_news_rss_url(query: str = "", country: str = "HU", language: str | None = None) -> str:
+    """Build a Google News RSS feed URL for top headlines or topic search in any country."""
+    gl, default_hl = normalize_news_country(country)
+    hl = (language or default_hl).strip() or default_hl
+    q = (query or "").strip()
+    if q:
+        return f"https://news.google.com/rss/search?q={quote_plus(q)}&hl={hl}&gl={gl}&ceid={gl}:{hl}"
+    return f"https://news.google.com/rss?hl={hl}&gl={gl}&ceid={gl}:{hl}"
+
+
+def parse_google_news_rss(xml_text: str, max_items: int = 18) -> list[NewsItem]:
+    """Parse Google News RSS XML into clean `NewsItem` entries (stdlib ElementTree only)."""
+    if not xml_text or not xml_text.strip():
+        return []
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+
+    items: list[NewsItem] = []
+    seen_titles: set[str] = set()
+    for item_el in root.findall(".//item"):
+        raw_title = (item_el.findtext("title") or "").strip()
+        link = (item_el.findtext("link") or "").strip()
+        pub_date = (item_el.findtext("pubDate") or "").strip()
+        source_el = item_el.find("source")
+        source = (source_el.text or "").strip() if source_el is not None and source_el.text else ""
+        desc_raw = (item_el.findtext("description") or "").strip()
+
+        if not raw_title or not link:
+            continue
+
+        # Strip trailing " - Publisher" from title when source is already known
+        clean_title = raw_title
+        if source and clean_title.endswith(f" - {source}"):
+            clean_title = clean_title[: -(len(source) + 3)].strip()
+        elif not source and " - " in clean_title:
+            head, tail = clean_title.rsplit(" - ", 1)
+            if 2 <= len(tail) <= 45:
+                clean_title = head.strip()
+                source = tail.strip()
+
+        key = clean_title.lower()
+        if key in seen_titles:
+            continue
+        seen_titles.add(key)
+
+        # Clean HTML tags from description snippet
+        snippet = ""
+        if desc_raw:
+            plain = html_lib.unescape(_TAG_RE.sub(" ", desc_raw))
+            plain = re.sub(r"\s+", " ", plain).strip()
+            if plain and plain.lower() != raw_title.lower() and len(plain) > len(clean_title) + 15:
+                snippet = plain[:240]
+
+        items.append(
+            NewsItem(
+                title=clean_title.replace("[", "(").replace("]", ")"),
+                link=link,
+                source=source,
+                pub_date=pub_date,
+                snippet=snippet,
+            )
+        )
+        if len(items) >= max_items:
+            break
+    return items
+
+
+def fetch_google_news_markdown(
+    query: str = "",
+    country: str = "HU",
+    language: str | None = None,
+    max_items: int = 18,
+    timeout: float = 15.0,
+) -> WebPageResult:
+    """Fetch live Google News RSS headlines/search results and format as clean Markdown."""
+    gl, default_hl = normalize_news_country(country)
+    hl = (language or default_hl).strip() or default_hl
+    rss_url = build_google_news_rss_url(query=query, country=gl, language=hl)
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
+    }
+    with httpx.Client(follow_redirects=True, timeout=timeout, headers=headers) as client:
+        resp = client.get(rss_url)
+        resp.raise_for_status()
+        xml_text = resp.text
+
+    items = parse_google_news_rss(xml_text, max_items=max_items)
+    if not items:
+        raise ValueError(f"Google News RSS returned no articles for query={query!r}, country={gl}.")
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    q_clean = (query or "").strip()
+    title = f"Google News ({gl}): {q_clean}" if q_clean else f"Google News ({gl}): Top Headlines"
+
+    body_lines: list[str] = []
+    link_lines: list[str] = []
+    for idx, it in enumerate(items, start=1):
+        meta_parts: list[str] = []
+        if it.source:
+            meta_parts.append(f"*{it.source}*")
+        if it.pub_date:
+            meta_parts.append(f"`{it.pub_date}`")
+        meta_str = f" — {' | '.join(meta_parts)}" if meta_parts else ""
+        body_lines.append(f"{idx}. **{it.title}**{meta_str}")
+        if it.snippet:
+            body_lines.append(f"   {it.snippet}")
+        label = f"{it.title} ({it.source})" if it.source else it.title
+        link_lines.append(f"- [{label[:180]}]({it.link})")
+
+    md = (
+        f"# [{today_str}] {title}\n\n"
+        f"> **Source URL:** {rss_url}\n"
+        f"> **Fetched:** {fetched_at} (Google News RSS)\n"
+        f"> **Region / Language:** {gl} / {hl}\n\n"
+        f"---\n\n"
+        + "\n".join(body_lines)
+        + "\n\n---\n\n## Extracted Links\n"
+        + "\n".join(link_lines)
+        + "\n"
+    )
+    return WebPageResult(
+        url=rss_url,
+        final_url=rss_url,
+        title=title,
+        markdown=md,
+        chars=len(md),
+        rendered_by_browser=False,
+    )
+
+
+def ingest_google_news_into_workspace(
+    query: str,
+    workspace_dir: Path,
+    store: Any,
+    country: str = "HU",
+    language: str | None = None,
+    max_items: int = 18,
+) -> WebIngestResult:
+    """
+    Fetch fresh Google News RSS results, save into `<workspace>/_web_cache/`,
+    and incrementally index so follow-up questions can read specific articles too.
+    """
+    gl, default_hl = normalize_news_country(country)
+    hl = (language or default_hl).strip() or default_hl
+    page = fetch_google_news_markdown(query=query, country=gl, language=hl, max_items=max_items)
+
+    cache_dir = Path(workspace_dir) / WEB_CACHE_DIR
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    q_slug = re.sub(r"[^a-zA-Z0-9]+", "_", (query or "top_headlines").lower()).strip("_")[:36] or "top"
+    digest = hashlib.sha1(f"{gl}:{hl}:{query}".encode("utf-8")).hexdigest()[:8]
+    filename = f"{today_str}__google_news_{gl.lower()}_{q_slug}_{digest}.md"
+    target = cache_dir / filename
+    rel_path = f"{WEB_CACHE_DIR}/{filename}"
+
+    target.write_text(page.markdown, encoding="utf-8")
+    stats = store.index_workspace(force=False)
+    return WebIngestResult(
+        url=page.url,
+        rel_path=rel_path,
+        title=page.title,
+        chars=page.chars,
+        cached=False,
+        indexed_chunks=int(stats.get("chunks_indexed", 0) or 0),
+        markdown=page.markdown,
+        rendered_by_browser=False,
     )

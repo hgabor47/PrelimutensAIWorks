@@ -1324,3 +1324,121 @@ def test_env_profile_hidden_cache_and_live_time(tmp_path: Path):
 
     time_line = format_live_time_line()
     assert "Current local date & time:" in time_line
+
+
+def test_google_news_rss_url_builder_and_parser():
+    from qwen_ide.env_context import detect_default_country
+    from qwen_ide.web_ingest import (
+        build_google_news_rss_url,
+        normalize_news_country,
+        parse_google_news_rss,
+    )
+
+    assert detect_default_country({"region": "Hungary (CET)"}) == "HU"
+    assert detect_default_country({"region": "DE (CET)"}) == "DE"
+    assert detect_default_country({}) == "US"
+
+    assert normalize_news_country("UK") == ("GB", "en")
+    assert normalize_news_country("de") == ("DE", "de")
+    assert normalize_news_country("invalid", default_country="HU") == ("HU", "hu")
+
+    top_hu = build_google_news_rss_url("", country="HU")
+    assert top_hu == "https://news.google.com/rss?hl=hu&gl=HU&ceid=HU:hu"
+
+    search_de = build_google_news_rss_url("Wirtschaft Inflation", country="DE")
+    assert search_de == "https://news.google.com/rss/search?q=Wirtschaft+Inflation&hl=de&gl=DE&ceid=DE:de"
+
+    sample_rss = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Új gazdasági bejelentés érkezett - Telex</title>
+        <link>https://news.google.com/rss/articles/CBMiTest1</link>
+        <pubDate>Thu, 10 Dec 2026 06:00:00 GMT</pubDate>
+        <source url="https://telex.hu">Telex</source>
+        <description>&lt;a href="https://news.google.com/rss/articles/CBMiTest1"&gt;Új gazdasági bejelentés érkezett&lt;/a&gt; &lt;font&gt;Telex&lt;/font&gt;</description>
+      </item>
+      <item>
+        <title>Új gazdasági bejelentés érkezett - Telex</title>
+        <link>https://news.google.com/rss/articles/CBMiDup</link>
+        <pubDate>Thu, 10 Dec 2026 06:01:00 GMT</pubDate>
+        <source url="https://telex.hu">Telex</source>
+      </item>
+      <item>
+        <title>Második fontos hír a világról - Index</title>
+        <link>https://news.google.com/rss/articles/CBMiTest2</link>
+        <pubDate>Thu, 10 Dec 2026 05:30:00 GMT</pubDate>
+      </item>
+    </channel></rss>
+    """
+    items = parse_google_news_rss(sample_rss, max_items=10)
+    assert len(items) == 2
+    assert items[0].title == "Új gazdasági bejelentés érkezett"
+    assert items[0].source == "Telex"
+    assert items[1].title == "Második fontos hír a világról"
+    assert items[1].source == "Index"
+
+
+@pytest.mark.asyncio
+async def test_unified_router_controlled_google_news_gating(tmp_path: Path, monkeypatch):
+    from qwen_ide.config import Settings
+    from qwen_ide.hybrid_store import HybridStore
+    from qwen_ide.llm_client import LLMResponse
+    from qwen_ide import orchestrator as orch_mod
+    from qwen_ide.orchestrator import OpusOrchestrator, UnifiedRoute
+    from qwen_ide.web_ingest import WebIngestResult
+
+    settings = Settings(workspace_dir=tmp_path)
+    store = HybridStore(settings)
+    store.index_workspace(force=True)
+
+    news_calls: list[tuple[str, str]] = []
+
+    def _fake_ingest_news(query, workspace_dir, store_obj, country="HU", language=None, max_items=18):
+        news_calls.append((query, country))
+        return WebIngestResult(
+            url=f"https://news.google.com/rss/search?q={query}&gl={country}",
+            rel_path="_web_cache/2026-12-10__google_news_de_test.md",
+            title=f"Google News ({country}): {query or 'Top Headlines'}",
+            chars=120,
+            cached=False,
+            markdown=(
+                f"# [2026-12-10] Google News ({country}): {query}\n\n"
+                "1. **Live Berlin Headline** — *Spiegel*\n\n"
+                "## Extracted Links\n"
+                "- [Live Berlin Headline (Spiegel)](https://news.google.com/rss/articles/CBMi1)\n"
+            ),
+        )
+
+    monkeypatch.setattr(orch_mod, "ingest_google_news_into_workspace", _fake_ingest_news)
+
+    class _ControlledNewsLLM:
+        def __init__(self, route_obj: UnifiedRoute) -> None:
+            self.route_obj = route_obj
+            self.seen_user_prompts: list[str] = []
+
+        async def complete_structured(self, static_system_prefix, user_prompt, schema, temperature=0.0, max_tokens=256, enable_thinking=None):
+            if schema is UnifiedRoute:
+                return self.route_obj, LLMResponse("{}", "", 20, 10, 0, 5, 100.0)
+            raise AssertionError(schema)
+
+        async def complete_stream(self, static_system_prefix, user_prompt, temperature=0.45, max_tokens=2048, enable_thinking=None):
+            self.seen_user_prompts.append(user_prompt)
+            yield {"type": "delta", "text": "OK answer."}
+            yield {"type": "final", "response": LLMResponse("OK answer.", "", 40, 10, 0, 12, 90.0)}
+
+    # 1. Timeless question (news_search=False) -> MUST NOT trigger Google News!
+    llm_no_news = _ControlledNewsLLM(UnifiedRoute(target="chat", reason="timeless", news_search=False))
+    orch1 = OpusOrchestrator(settings, store, llm_no_news)
+    _ = [ev async for ev in orch1.run_unified_pipeline("Mi a különbség a TCP és UDP között?")]
+    assert news_calls == []
+
+    # 2. Live news question (target='chat', news_search=True, country='DE') -> triggers Google News and grounds System 1 + 2!
+    llm_news = _ControlledNewsLLM(
+        UnifiedRoute(target="chat", reason="live news", news_search=True, news_query="Berlin Wirtschaft", news_country="DE")
+    )
+    orch2 = OpusOrchestrator(settings, store, llm_news)
+    events = [ev async for ev in orch2.run_unified_pipeline("Mi a friss gazdasági hír Németországban?")]
+    assert news_calls == [("Berlin Wirtschaft", "DE")]
+    assert any(e.get("type") == "web_ingested" for e in events)
+    assert "Live Berlin Headline" in llm_news.seen_user_prompts[0]
+    assert "Live Berlin Headline" in orch2._last_web_context["Mi a friss gazdasági hír Németországban?"]

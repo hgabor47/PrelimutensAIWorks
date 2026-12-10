@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from qwen_ide.ast_parser import parse_code_file
 from qwen_ide.config import Settings
 from qwen_ide.env_context import (
+    detect_default_country,
     format_live_time_line,
     format_static_env_block,
     load_or_refresh_env_profile,
@@ -26,8 +27,10 @@ from qwen_ide.state_memory import StateMemory
 from qwen_ide.validator import extract_js_exports, format_project_check_feedback, run_project_check, validate_code
 from qwen_ide.web_ingest import (
     extract_urls,
+    ingest_google_news_into_workspace,
     ingest_url_into_workspace,
     list_recent_cached_links,
+    normalize_news_country,
     resolve_cached_link,
 )
 
@@ -168,6 +171,22 @@ class UnifiedRoute(BaseModel):
     fetch_urls: list[str] = Field(
         default_factory=list,
         description="Optional 0 to 2 well-known public https:// URLs to fetch live ONLY if the user explicitly asks for current/live content from a specific named website without writing its domain (e.g. 'Telex címlap' -> ['https://telex.hu']). Otherwise empty list [].",
+    )
+    news_search: bool = Field(
+        default=False,
+        description=(
+            "True ONLY if target=='chat' AND answering genuinely requires live/current news, today's headlines, "
+            "or recent real-world events/breaking news not covered by static model knowledge. "
+            "MUST be False for coding, local docs, timeless general knowledge, history, math, definitions, or greetings."
+        ),
+    )
+    news_query: str = Field(
+        default="",
+        description="Concise 2-6 word search query for Google News RSS in the target country's language (empty string ONLY for general top headlines of a country).",
+    )
+    news_country: str = Field(
+        default="",
+        description="2-letter ISO-3166 country code if user asks about a specific country's news (e.g. 'HU', 'US', 'DE', 'GB', 'FR', 'JP'); empty string to use the user's local default country.",
     )
 
 
@@ -2152,17 +2171,21 @@ class OpusOrchestrator:
                 )
 
             # Fast No-Think structured routing (< 0.3s on Qwen 4)
+            default_country = detect_default_country(self.env_profile)
             route_sys = (
                 "You are a fast intent router for PrelimutensAIWorks. Choose the single best pipeline:\n"
-                "- `chat`: general conversation, greetings, conceptual Q&A, OR discussing/reading web articles.\n"
+                "- `chat`: general conversation, greetings, conceptual Q&A, OR reading/discussing live web articles or current news.\n"
                 "- `code`: creating/writing/editing/debugging/planning software, games, scripts, websites, or working on code files.\n"
                 "- `doc`: searching, comparing, counting, or running SQL/analytics across local workspace documents (PDF, DOCX, XLSX, CSV, Markdown).\n"
                 "STRICT GUARDRAILS:\n"
                 "- If doc_count == 0 and no URL is pasted, NEVER choose `doc`.\n"
-                "- If target is `code` or `doc`, `fetch_urls` MUST be empty `[]` (never fetch web articles for coding or local document tasks).\n"
-                "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls`."
+                "- If target is `code` or `doc`, `fetch_urls` MUST be `[]` and `news_search` MUST be `false` (never fetch web/news for coding or local document tasks).\n"
+                "- If target is `chat` and the user asks about a specific article from the Recent cached web page links (or a named live site), put its exact URL in `fetch_urls` and keep `news_search=false`.\n"
+                "- Set `news_search=true` SPARINGLY and ONLY when target=='chat', no URL/cached-link answers it, AND the user explicitly asks about current/today's news, breaking events, recent politics/economy/sports/world events in any country.\n"
+                "- NEVER set `news_search=true` for timeless/general knowledge (math, history, classic games, programming concepts, translations, opinions, greetings)."
             )
             route_user = (
+                f"[{format_live_time_line()}] Default news country: {default_country}\n"
                 f"Workspace stats: code_files={code_count}, doc_files={doc_count}, active_file={active_file or '(none)'}, fetched_urls={len(web_blocks)}\n"
                 f"User message: {message[:600]}"
                 f"{links_hint}"
@@ -2173,7 +2196,7 @@ class OpusOrchestrator:
                     user_prompt=route_user,
                     schema=UnifiedRoute,
                     temperature=0.0,
-                    max_tokens=256,
+                    max_tokens=320,
                     **_thinking_kwargs(self.llm.complete_structured, False),
                 )
                 cand = (routed.target or "chat").strip().lower()
@@ -2181,7 +2204,7 @@ class OpusOrchestrator:
                     target = cand
                 reason = routed.reason or ""
 
-                # Follow-up article fetching runs STRICTLY when target == "chat" (zero interference with code/doc!)
+                # Follow-up article fetching & controlled Google News RSS run STRICTLY when target == "chat"
                 if target == "chat" and not detected_urls:
                     extra_urls = [
                         u for u in (routed.fetch_urls or [])[:2]
@@ -2222,6 +2245,43 @@ class OpusOrchestrator:
                                 web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
                         except Exception as exc:
                             yield {"type": "web_ingest_error", "url": u, "message": str(exc)}
+
+                    # Controlled Google News RSS lookup ONLY if router requested it and no article was already fetched
+                    if not web_blocks and bool(routed.news_search):
+                        gl, _hl = normalize_news_country(routed.news_country, default_country=default_country)
+                        nq = (routed.news_query or "").strip()
+                        yield {
+                            "type": "phase",
+                            "phase": "web_ingest",
+                            "message": _t(
+                                lang,
+                                f"📰 Fetching Google News ({gl}): {nq or 'Top Headlines'}",
+                                f"📰 Google Hírek lekérése ({gl}): {nq or 'Főcímek'}",
+                            ),
+                        }
+                        try:
+                            n_res = await asyncio.to_thread(
+                                ingest_google_news_into_workspace,
+                                nq,
+                                self.settings.workspace_dir,
+                                self.store,
+                                gl,
+                            )
+                            yield {
+                                "type": "web_ingested",
+                                "url": n_res.url,
+                                "path": n_res.rel_path,
+                                "title": n_res.title,
+                                "chars": n_res.chars,
+                                "cached": n_res.cached,
+                                "rendered_by_browser": False,
+                            }
+                            news_md = (n_res.markdown or "").split("\n## Extracted Links", 1)[0].strip()
+                            if news_md:
+                                web_blocks.append(f"### {n_res.title} (`{n_res.rel_path}`)\n{news_md[:10000]}")
+                        except Exception as exc:
+                            yield {"type": "web_ingest_error", "url": f"google-news:{gl}", "message": str(exc)}
+
                     if web_blocks:
                         combined_web = "\n\n---\n\n".join(web_blocks)[:14000]
                         self._last_web_context[message.strip()] = combined_web[:6000]
