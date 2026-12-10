@@ -282,6 +282,7 @@ class OpusOrchestrator:
         self.store = store
         self.llm = llm
         self.state = StateMemory(settings.state_file, max_tokens=settings.state_memory_budget_tokens)
+        self._last_web_context: dict[str, str] = {}  # maps raw question -> fetched web content for System-2 grounding
 
     def _build_static_prefix(self, mode: str, focus_files: list[str] | None = None) -> str:
         """
@@ -2108,6 +2109,9 @@ class OpusOrchestrator:
 
             if web_blocks:
                 combined_web = "\n\n---\n\n".join(web_blocks)[:14000]
+                self._last_web_context[message.strip()] = combined_web[:6000]
+                if len(self._last_web_context) > 8:
+                    self._last_web_context.pop(next(iter(self._last_web_context)))
                 effective_message = (
                     f"{effective_message}\n\n"
                     "## Fetched Web Page Content (use this extracted text directly to answer)\n"
@@ -2223,10 +2227,18 @@ class OpusOrchestrator:
             "Return an empty `suggestions` list ONLY for pure greetings or simple thanks.\n"
             "3. Set `memory_summary` to 1-2 dense sentences capturing the main takeaway and corrected facts of this exchange for future conversation turns."
         )
+        grounded_web = self._last_web_context.get(question.strip(), "")
+        web_grounding_block = (
+            "\n\n## Ground-Truth Web Page Content (already fetched live by PrelimutensAIWorks — DO NOT claim you lack internet access; verify the fast answer directly against this text)\n"
+            f"{grounded_web}"
+            if grounded_web
+            else ""
+        )
         ref_user = (
             f"Mode: {mode}\n"
             f"## User Question\n{question[:1500]}\n\n"
             f"## Fast Initial Answer\n{initial_answer[:4000]}"
+            f"{web_grounding_block}"
         )
         try:
             review, res = await self.llm.complete_structured(
