@@ -136,6 +136,12 @@
   "refine_title": "💡 Deep Check — Addendum & Refinement",
   "refine_stop": "⏹ Stop",
   "refine_show_thinking": "Show thinking ({len} chars)",
+  "autofix_on": "✨ Auto-Fix: ON",
+  "autofix_off": "✨ Auto-Fix: OFF",
+  "autofix_title": "Automatically highlight and fix factual mistakes inline after System-2 check",
+  "btn_accept_inline_fix": "✓ Accept Fix ({count})",
+  "btn_apply_inline_fix": "✨ Apply Inline Fix ({count})",
+  "inline_fix_applied": "✅ {count} inline correction(s) applied",
   "route_chat": "💬 Auto → Fast Chat",
   "route_code": "💻 Auto → Code IDE",
   "route_doc": "📚 Auto → Document Engine"

@@ -120,6 +120,11 @@ class TableSQLQuery(BaseModel):
     explanation: str = Field(default="", description="1-sentence explanation of what the query computes")
 
 
+class TextCorrection(BaseModel):
+    wrong: str = Field(description="Exact verbatim substring/sentence from the fast initial answer that is wrong or inaccurate")
+    fixed: str = Field(description="Accurate replacement text for that exact substring/sentence")
+
+
 class System2Review(BaseModel):
     status: str = Field(
         default="ok",
@@ -128,6 +133,10 @@ class System2Review(BaseModel):
     refinement: str = Field(
         default="",
         description="Empty string when status='ok'. Otherwise ONLY the concise correction/addendum (2-4 short bullets or 1 short paragraph; never repeat what was already right).",
+    )
+    corrections: list[TextCorrection] = Field(
+        default_factory=list,
+        description="0 to 4 exact verbatim wrong->fixed replacements for factual/technical mistakes found in the fast initial answer. Leave empty if no verbatim phrase is wrong.",
     )
     suggestions: list[str] = Field(
         default_factory=list,
@@ -2144,7 +2153,7 @@ class OpusOrchestrator:
         a concise addendum/correction (never overwrites the text the user is reading).
         """
         if not initial_answer.strip():
-            return {"status": "ok", "refinement": "", "suggestions": [], "thinking": "", "elapsed_ms": 0}
+            return {"status": "ok", "refinement": "", "corrections": [], "suggestions": [], "thinking": "", "elapsed_ms": 0}
 
         out_lang_name = "Hungarian" if (lang or "en").lower().startswith("hu") else "English"
         ref_sys = (
@@ -2153,8 +2162,9 @@ class OpusOrchestrator:
             "AI-Native Engineering Mindset: Assume this local AI agent writes/tests code in minutes — ignore human learning curves or multi-week human estimates.\n"
             "Tasks:\n"
             "1. Verify accuracy: if the fast answer has a factual error, subtle bug, or critical missing technical trade-off, "
-            "set status='refined' and put ONLY the concise correction/addendum in `refinement` (do NOT repeat what was already correct). "
-            "Otherwise set status='ok' and refinement=''.\n"
+            "set status='refined', put ONLY the concise correction/addendum in `refinement` (do NOT repeat what was already correct), "
+            "AND for each wrong sentence/phrase put an exact verbatim `{wrong, fixed}` entry in `corrections` (so the UI can strike through only the wrong text inline). "
+            "Otherwise set status='ok', refinement='', corrections=[].\n"
             "2. Infer the user's likely underlying goal: for ANY substantive or technical question, ALWAYS provide 1 to 2 short, concrete, actionable next-step prompts in `suggestions` "
             "(each 4-10 words, direct imperative phrasing — NEVER 'Would you like...' or 'Szeretnéd...'). "
             "Return an empty `suggestions` list ONLY for pure greetings or simple thanks."
@@ -2172,14 +2182,25 @@ class OpusOrchestrator:
                 temperature=0.15,
                 max_tokens=2048,
             )
-            status = "refined" if (review.status or "").strip().lower() == "refined" and (review.refinement or "").strip() else "ok"
+            corrections = [
+                {"wrong": str(c.wrong).strip(), "fixed": str(c.fixed).strip()}
+                for c in (review.corrections or [])
+                if str(c.wrong).strip() and str(c.fixed).strip() and str(c.wrong).strip() != str(c.fixed).strip()
+            ][:4]
+            status = (
+                "refined"
+                if ((review.status or "").strip().lower() == "refined" and ((review.refinement or "").strip() or corrections))
+                or bool(corrections)
+                else "ok"
+            )
             suggestions = [str(s).strip() for s in (review.suggestions or []) if str(s).strip()][:2]
             return {
                 "status": status,
                 "refinement": (review.refinement or "").strip() if status == "refined" else "",
+                "corrections": corrections,
                 "suggestions": suggestions,
                 "thinking": res.thinking,
                 "elapsed_ms": res.elapsed_ms,
             }
         except Exception as exc:
-            return {"status": "error", "refinement": "", "suggestions": [], "error": str(exc), "thinking": "", "elapsed_ms": 0}
+            return {"status": "error", "refinement": "", "corrections": [], "suggestions": [], "error": str(exc), "thinking": "", "elapsed_ms": 0}

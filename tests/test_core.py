@@ -1143,7 +1143,7 @@ async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
     from qwen_ide.config import Settings
     from qwen_ide.hybrid_store import HybridStore
     from qwen_ide.llm_client import LLMResponse
-    from qwen_ide.orchestrator import OpusOrchestrator, System2Review, UnifiedRoute
+    from qwen_ide.orchestrator import OpusOrchestrator, System2Review, TextCorrection, UnifiedRoute
 
     # Empty workspace -> Auto router must safely pick `chat` (never `doc`), stream fast System 1, and support System 2 refine
     settings = Settings(workspace_dir=tmp_path)
@@ -1170,6 +1170,7 @@ async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
                 return System2Review(
                     status="refined",
                     refinement="- Extra edge case: watch out for timeouts.",
+                    corrections=[TextCorrection(wrong="Fast System-1 answer.", fixed="Verified System-2 answer.")],
                     suggestions=["Add heartbeat ping/pong handling", "Compare WebSocket vs SSE"],
                 ), LLMResponse("{}", "Found edge case.", 60, 30, 40, 60, 90.0)
             raise AssertionError(schema)
@@ -1199,4 +1200,5 @@ async def test_unified_auto_router_chat_and_system2_refiner(tmp_path: Path):
     r_ref = await orch.refine_answer("Explain WebSockets", done_ev["answer"], mode="chat", lang="en")
     assert r_ref["status"] == "refined"
     assert "timeouts" in r_ref["refinement"]
+    assert r_ref["corrections"] == [{"wrong": "Fast System-1 answer.", "fixed": "Verified System-2 answer."}]
     assert len(r_ref["suggestions"]) == 2

@@ -537,6 +537,21 @@
       border-color: #38bdf8;
       color: #fff;
     }
+    del.inline-del {
+      background: rgba(248, 113, 113, 0.16);
+      color: #fca5a5;
+      text-decoration: line-through;
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+    ins.inline-ins {
+      background: rgba(52, 211, 153, 0.16);
+      color: #6ee7b7;
+      text-decoration: none;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-weight: 500;
+    }
     .topic-ribbon {
       display: none;
       align-items: center;
@@ -645,6 +660,7 @@
     <span id="idx-badge" class="badge" data-i18n="index_badge_zero">Index: 0 chunks</span>
     <span id="kv-badge" class="badge kv" data-i18n="kv_cache_empty">KV Cache: —</span>
     <div class="spacer"></div>
+    <button id="auto-fix-btn" class="btn" onclick="toggleAutoFix()" data-i18n-title="autofix_title">✨ Auto-Fix: ON</button>
     <button id="auto-idx-btn" class="btn" onclick="toggleAutoIndex()">Auto-Index: ON</button>
     <button id="reindex-btn" class="btn" style="display:none;" onclick="reindex(false)" data-i18n="btn_reindex">Index (USearch/Qdrant)</button>
     <button class="btn" onclick="promptIngestUrl()" data-i18n="btn_add_url" data-i18n-title="btn_add_url_title">🌐 DownloadURL</button>
@@ -822,6 +838,21 @@
     let pendingProposals = [];
     let currentConfig = {};
     let refineAbortController = null;
+    let autoFixEnabled = localStorage.getItem('prelimutens_autofix_v1') !== 'false';
+
+    function updateAutoFixButton() {
+      const btn = document.getElementById('auto-fix-btn');
+      if (!btn) return;
+      btn.textContent = autoFixEnabled ? t('autofix_on') : t('autofix_off');
+      btn.style.borderColor = autoFixEnabled ? 'rgba(52, 211, 153, 0.55)' : 'var(--border)';
+      btn.style.color = autoFixEnabled ? '#6ee7b7' : 'var(--muted)';
+    }
+
+    function toggleAutoFix() {
+      autoFixEnabled = !autoFixEnabled;
+      localStorage.setItem('prelimutens_autofix_v1', autoFixEnabled ? 'true' : 'false');
+      updateAutoFixButton();
+    }
 
     // --- External File i18n Engine (default: 'en', switchable to 'hu' via /locales/{lang}.json) ---
     let currentLang = localStorage.getItem('qwen_ide_lang') || 'en';
@@ -881,6 +912,7 @@
       if (ta) ta.placeholder = currentMode === 'doc' ? t('placeholder_doc') : (currentMode === 'code' ? t('placeholder_code') : t('placeholder_auto'));
       const edBtn = document.getElementById('toggle-editor-btn');
       if (edBtn) edBtn.textContent = editorCollapsed ? t('file_view_hidden') : t('file_view');
+      updateAutoFixButton();
     }
 
     const EXT_LANG = {
@@ -1924,6 +1956,74 @@
       }
     }
 
+    function applyInlineCorrectionsToCard(cardEl, corrections) {
+      if (!cardEl || !Array.isArray(corrections) || !corrections.length) return 0;
+      const mdEl = cardEl.querySelector('.md-preview');
+      if (!mdEl) return 0;
+
+      let raw = cardEl._rawText || '';
+      const tokens = [];
+      let matched = 0;
+
+      // 1) Try exact match in raw markdown (preserves surrounding formatting cleanly)
+      corrections.forEach((c, idx) => {
+        const w = String(c.wrong || '').trim();
+        const f = String(c.fixed || '').trim();
+        if (!w || !f) return;
+        if (raw.includes(w)) {
+          const ph = `@@INLFIX_${idx}@@`;
+          raw = raw.replace(w, ph);
+          tokens.push({ ph, w, f });
+          matched++;
+        }
+      });
+
+      let html = renderMarkdownHtml(raw);
+      tokens.forEach(({ ph, w, f }) => {
+        const repl = `<del class="inline-del">${escapeHtml(w)}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
+        html = html.replace(ph, repl);
+      });
+
+      // 2) Fallback: match escaped text directly inside rendered HTML for any remaining fixes
+      if (matched < corrections.length) {
+        corrections.forEach((c) => {
+          const w = String(c.wrong || '').trim();
+          const f = String(c.fixed || '').trim();
+          if (!w || !f || tokens.some(tk => tk.w === w)) return;
+          const escW = escapeHtml(w);
+          if (html.includes(escW)) {
+            const repl = `<del class="inline-del">${escW}</del> <ins class="inline-ins">${escapeHtml(f)}</ins>`;
+            html = html.replace(escW, repl);
+            matched++;
+          }
+        });
+      }
+
+      if (matched > 0) {
+        mdEl.innerHTML = html;
+      }
+      return matched;
+    }
+
+    function acceptInlineCorrectionsOnCard(cardEl, corrections) {
+      if (!cardEl || !Array.isArray(corrections)) return;
+      let raw = cardEl._rawText || '';
+      corrections.forEach((c) => {
+        const w = String(c.wrong || '').trim();
+        const f = String(c.fixed || '').trim();
+        if (w && f && raw.includes(w)) {
+          raw = raw.replace(w, f);
+        }
+      });
+      if (typeof cardEl.setContent === 'function') {
+        cardEl.setContent(raw);
+      }
+      if (docHistory.length > 0) {
+        docHistory[docHistory.length - 1].answer = raw;
+        persistChatHistory();
+      }
+    }
+
     async function startBackgroundRefine(question, initialAnswer, mode, cardEl) {
       cancelBackgroundRefine();
       const ctrl = new AbortController();
@@ -2000,12 +2100,62 @@
           footer.innerHTML = `<div style="color:var(--green); font-weight:600;">${escapeHtml(t('refine_ok'))} <span style="opacity:0.75; font-weight:400;">(${sec}s)</span></div>`
             + thinkingHtml(data.thinking);
           appendSuggestionChips(data.suggestions);
-        } else if (data.status === 'refined' && data.refinement) {
-          footer.innerHTML = `<div style="color:#fbbf24; font-weight:700; margin-bottom:6px;">${escapeHtml(t('refine_title'))} <span style="opacity:0.8; font-weight:400;">(${sec}s)</span></div>`
-            + `<div class="md-content" style="color:var(--text);">${renderMarkdownHtml(data.refinement)}</div>`
-            + thinkingHtml(data.thinking);
+        } else if (data.status === 'refined' && (data.refinement || (Array.isArray(data.corrections) && data.corrections.length))) {
+          const corrections = Array.isArray(data.corrections) ? data.corrections : [];
+          let inlineMatched = 0;
+          if (autoFixEnabled && corrections.length) {
+            inlineMatched = applyInlineCorrectionsToCard(cardEl, corrections);
+          }
+
+          const headHtml = `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">`
+            + `<span style="color:#fbbf24; font-weight:700;">${escapeHtml(t('refine_title'))} <span style="opacity:0.8; font-weight:400;">(${sec}s)</span></span>`
+            + `<span class="refine-fix-actions"></span>`
+            + `</div>`;
+          const bodyHtml = data.refinement
+            ? `<div class="md-content" style="color:var(--text);">${renderMarkdownHtml(data.refinement)}</div>`
+            : '';
+          footer.innerHTML = headHtml + bodyHtml + thinkingHtml(data.thinking);
+
+          const fixActions = footer.querySelector('.refine-fix-actions');
+          if (fixActions && corrections.length) {
+            if (inlineMatched > 0) {
+              const btnAcc = document.createElement('button');
+              btnAcc.type = 'button';
+              btnAcc.className = 'btn success';
+              btnAcc.style.cssText = 'padding:2px 9px; font-size:11px;';
+              btnAcc.textContent = t('btn_accept_inline_fix', { count: inlineMatched });
+              btnAcc.onclick = () => {
+                acceptInlineCorrectionsOnCard(cardEl, corrections);
+                btnAcc.textContent = t('inline_fix_applied', { count: inlineMatched });
+                btnAcc.disabled = true;
+              };
+              fixActions.appendChild(btnAcc);
+            } else if (!autoFixEnabled) {
+              const btnApp = document.createElement('button');
+              btnApp.type = 'button';
+              btnApp.className = 'btn primary';
+              btnApp.style.cssText = 'padding:2px 9px; font-size:11px;';
+              btnApp.textContent = t('btn_apply_inline_fix', { count: corrections.length });
+              btnApp.onclick = () => {
+                const n = applyInlineCorrectionsToCard(cardEl, corrections);
+                if (n > 0) {
+                  btnApp.textContent = t('btn_accept_inline_fix', { count: n });
+                  btnApp.className = 'btn success';
+                  btnApp.onclick = () => {
+                    acceptInlineCorrectionsOnCard(cardEl, corrections);
+                    btnApp.textContent = t('inline_fix_applied', { count: n });
+                    btnApp.disabled = true;
+                  };
+                } else {
+                  btnApp.remove();
+                }
+              };
+              fixActions.appendChild(btnApp);
+            }
+          }
+
           appendSuggestionChips(data.suggestions);
-          if (docHistory.length > 0) {
+          if (docHistory.length > 0 && data.refinement) {
             docHistory[docHistory.length - 1].answer += `\n\n---\n**${t('refine_title')}**\n\n${data.refinement}`;
             persistChatHistory();
           }

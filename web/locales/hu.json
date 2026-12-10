@@ -136,6 +136,12 @@
   "refine_title": "💡 Mélyebb ellenőrzés — Pontosítás és kiegészítés",
   "refine_stop": "⏹ Leállítás",
   "refine_show_thinking": "Gondolatmenet megtekintése ({len} kar.)",
+  "autofix_on": "✨ Auto-Fix: BE",
+  "autofix_off": "✨ Auto-Fix: KI",
+  "autofix_title": "Hibás mondatok automatikus áthúzása és javítása a System-2 ellenőrzés után",
+  "btn_accept_inline_fix": "✓ Javítás elfogadása ({count})",
+  "btn_apply_inline_fix": "✨ Hibák javítása a szövegben ({count})",
+  "inline_fix_applied": "✅ {count} javítás beépítve a válaszba",
   "route_chat": "💬 Auto → Gyors beszélgetés",
   "route_code": "💻 Auto → Kód IDE",
   "route_doc": "📚 Auto → Dokumentum Motor"
