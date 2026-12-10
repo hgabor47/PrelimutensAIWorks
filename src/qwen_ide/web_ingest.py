@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import httpx
 
@@ -30,6 +30,8 @@ _BARE_DOMAIN_RE = re.compile(
 _TRAILING_PUNCT = ".,;:!?\"'<>[]{}"
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
+_ANCHOR_RE = re.compile(r'<a\b[^>]*\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_MD_LINK_LINE_RE = re.compile(r"^\s*-\s+\[([^\]]+)\]\((https?://[^)\s]+)\)\s*$")
 
 
 @dataclass
@@ -183,6 +185,104 @@ def slugify_url(url: str, date_str: str | None = None) -> str:
     return f"{day}__{combined}_{digest}.md"
 
 
+def extract_page_links(raw_html: str, base_url: str, max_links: int = 80) -> list[tuple[str, str]]:
+    """
+    Extract substantive article/content links `(title, absolute_url)` from HTML
+    so follow-up questions can automatically click through from front pages to articles.
+    """
+    if not raw_html or not base_url:
+        return []
+    links: list[tuple[str, str]] = []
+    seen_urls: set[str] = set()
+    for m in _ANCHOR_RE.finditer(raw_html):
+        href = html_lib.unescape(m.group(1)).strip()
+        if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+        abs_url = urljoin(base_url, href).split("#", 1)[0].strip()
+        parsed = urlparse(abs_url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            continue
+        if abs_url in seen_urls:
+            continue
+        raw_label = html_lib.unescape(_TAG_RE.sub(" ", m.group(2)))
+        label = re.sub(r"\s+", " ", raw_label).strip().replace("[", "(").replace("]", ")")
+        # Skip tiny navigation labels / boilerplate links; keep article titles & meaningful links
+        if len(label) < 18 or len(label.split()) < 3:
+            continue
+        seen_urls.add(abs_url)
+        links.append((label[:180], abs_url))
+        if len(links) >= max_links:
+            break
+    return links
+
+
+def resolve_cached_link(
+    query: str,
+    workspace_dir: Path,
+    min_score: float = 68.0,
+    max_cache_files: int = 8,
+) -> tuple[str, str] | None:
+    """
+    Match a follow-up user query (e.g. 'Miről szól ez a cikk: Az NKA rektorválasztása...')
+    against `## Extracted Links` in the most recent `_web_cache/*.md` files.
+    Returns `(title, url)` if a high-confidence article link match is found, else `None`.
+    """
+    q = (query or "").strip()
+    if len(q) < 10:
+        return None
+    cache_dir = Path(workspace_dir) / WEB_CACHE_DIR
+    if not cache_dir.exists():
+        return None
+
+    md_files = sorted(
+        (p for p in cache_dir.glob("*.md") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[:max_cache_files]
+    if not md_files:
+        return None
+
+    from rapidfuzz import fuzz
+
+    # Extract meaningful content words (>= 4 chars) to prevent false positives on generic stopwords
+    q_low = q.lower()
+    q_words = {w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{4,}", q_low)}
+    if len(q_words) < 2:
+        return None
+
+    best_score = 0.0
+    best_match: tuple[str, str] | None = None
+
+    for md_path in md_files:
+        try:
+            text = md_path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        marker = "## Extracted Links"
+        idx = text.rfind(marker)
+        if idx == -1:
+            continue
+        for line in text[idx:].splitlines():
+            lm = _MD_LINK_LINE_RE.match(line)
+            if not lm:
+                continue
+            title, url = lm.group(1).strip(), lm.group(2).strip()
+            t_low = title.lower()
+            t_words = {w for w in re.findall(r"[a-zA-ZáéíóöőúüűÁÉÍÓÖŐÚÜŰ0-9]{4,}", t_low)}
+            shared = q_words & t_words
+            if len(shared) < 2:
+                continue
+            # Combine token_set_ratio and partial_ratio so both full-title quotes and short topic references work
+            score = 0.6 * fuzz.token_set_ratio(q_low, t_low) + 0.4 * fuzz.partial_ratio(t_low, q_low)
+            if score > best_score:
+                best_score = score
+                best_match = (title, url)
+
+    if best_match is not None and best_score >= min_score:
+        return best_match
+    return None
+
+
 def _extract_html_title(raw_html: str) -> str:
     m = _TITLE_RE.search(raw_html)
     if not m:
@@ -319,6 +419,7 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "a
     title = ""
     body = ""
     raw_text = ""
+    best_html = ""
     ctype = ""
     rendered_by_browser = False
     http_error: Exception | None = None
@@ -352,6 +453,7 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "a
                 body = raw_text.strip()
             else:
                 title, body = html_to_clean_markdown(raw_text, url=final_url)
+                best_html = raw_text
         except Exception as exc:
             http_error = exc
 
@@ -377,6 +479,7 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "a
                 final_url = b_final
                 title = b_title or title
                 body = b_body
+                best_html = b_html
                 rendered_by_browser = True
                 http_error = None
         except Exception:
@@ -392,12 +495,17 @@ def fetch_url_to_markdown(url: str, timeout: float = 20.0, use_browser: str = "a
     today_str = datetime.now().strftime("%Y-%m-%d")
     fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     fetch_note = f"{fetched_at} (Headless Browser)" if rendered_by_browser else fetched_at
+    links = extract_page_links(best_html, final_url) if best_html else []
+    links_section = ""
+    if links:
+        links_section = "\n\n---\n\n## Extracted Links\n" + "\n".join(f"- [{t}]({u})" for t, u in links) + "\n"
     md = (
         f"# [{today_str}] {title}\n\n"
         f"> **Source URL:** {final_url}\n"
         f"> **Fetched:** {fetch_note}\n\n"
         f"---\n\n"
         f"{body}\n"
+        f"{links_section}"
     )
     return WebPageResult(
         url=safe_url,

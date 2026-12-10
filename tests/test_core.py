@@ -1254,6 +1254,40 @@ def test_web_ingest_js_shell_detection_and_browser_fallback(monkeypatch):
     assert bare == ["https://index.hu", "https://telex.hu/belfold"]
 
 
+def test_web_ingest_link_map_and_followup_resolver(tmp_path: Path):
+    from qwen_ide.web_ingest import WEB_CACHE_DIR, extract_page_links, resolve_cached_link
+
+    sample_html = """
+    <html><body>
+      <nav><a href="/belfold">Belföld</a><a href="/sport">Sport</a></nav>
+      <article>
+        <a href="/belfold/2026/12/10/nka-rektorvalasztas/">Az NKA rektorválasztása miatt szakadt el a cérna.</a>
+        <a href="https://index.hu/kulfold/2026/12/10/kamikazedron/">Az évi 100 ezer kamikazedrón csak a jéghegy csúcsa.</a>
+      </article>
+    </body></html>
+    """
+    links = extract_page_links(sample_html, "https://index.hu/")
+    assert len(links) == 2
+    assert links[0][1] == "https://index.hu/belfold/2026/12/10/nka-rektorvalasztas/"
+
+    cache_dir = tmp_path / WEB_CACHE_DIR
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "2026-12-10__index_hu__index_12345678.md").write_text(
+        "# [2026-12-10] Index\n\n---\n\n## Extracted Links\n"
+        + "\n".join(f"- [{t}]({u})" for t, u in links)
+        + "\n",
+        encoding="utf-8",
+    )
+
+    hit = resolve_cached_link("Miről szól ez a cikk: Az NKA rektorválasztása miatt szakadt el a cérna.", tmp_path)
+    assert hit is not None
+    assert hit[1] == "https://index.hu/belfold/2026/12/10/nka-rektorvalasztas/"
+
+    # Unrelated question must NOT falsely trigger a cached link fetch
+    miss = resolve_cached_link("Hogyan működik a Python asyncio event loop?", tmp_path)
+    assert miss is None
+
+
 def test_env_profile_hidden_cache_and_live_time(tmp_path: Path):
     from qwen_ide.env_context import (
         ENV_PROFILE_FILENAME,

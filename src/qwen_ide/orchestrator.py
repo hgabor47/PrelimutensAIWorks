@@ -24,7 +24,7 @@ from qwen_ide.plan_store import MilestonePlan, load_plan_milestones, mark_milest
 from qwen_ide.repo_map import estimate_tokens
 from qwen_ide.state_memory import StateMemory
 from qwen_ide.validator import extract_js_exports, format_project_check_feedback, run_project_check, validate_code
-from qwen_ide.web_ingest import extract_urls, ingest_url_into_workspace
+from qwen_ide.web_ingest import extract_urls, ingest_url_into_workspace, resolve_cached_link
 
 # --- Strict JSON Schemas enforced via GBNF / response_format ---
 
@@ -2078,6 +2078,20 @@ class OpusOrchestrator:
 
         # === AUTO WEB-URL FETCH (Headless Browser JS-capable) & INLINE TEXT INJECTION ===
         detected_urls = extract_urls(message)
+        if not detected_urls:
+            matched_link = resolve_cached_link(message, self.settings.workspace_dir)
+            if matched_link is not None:
+                l_title, l_url = matched_link
+                yield {
+                    "type": "phase",
+                    "phase": "web_ingest",
+                    "message": _t(
+                        lang,
+                        f"🔗 Matched cached article link → fetching: {l_title}",
+                        f"🔗 Cikk-hivatkozás megtalálva → letöltés: {l_title}",
+                    ),
+                }
+                detected_urls = [l_url]
         effective_message = message
         web_blocks: list[str] = []
         if detected_urls:
@@ -2112,7 +2126,7 @@ class OpusOrchestrator:
                     effective_message = effective_message.replace(url, f'"{w_res.title}" ({w_res.rel_path})')
                     if bare_url and bare_url in effective_message:
                         effective_message = effective_message.replace(bare_url, f'"{w_res.title}" ({w_res.rel_path})')
-                    page_md = (w_res.markdown or "").strip()
+                    page_md = (w_res.markdown or "").split("\n## Extracted Links", 1)[0].strip()
                     if page_md:
                         web_blocks.append(f"### {w_res.title} (`{w_res.rel_path}`)\n{page_md[:10000]}")
                 except Exception as exc:
