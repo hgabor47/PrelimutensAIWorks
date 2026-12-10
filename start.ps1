@@ -2,4 +2,4 @@
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
-uv run python scripts\launcher.py
+uv run python scripts\launcher.py @args
